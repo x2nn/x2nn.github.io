@@ -49,7 +49,7 @@
       <meta property="article:published_time" content="2026-08-19T06:59:20.000Z" />
     
     
-      <meta property="article:modified_time" content="2026-08-26T18:08:09.877Z" />
+      <meta property="article:modified_time" content="2026-10-25T07:53:09.157Z" />
     
     
       <meta property="article:tag" content="Chrome" />
@@ -134,16 +134,6 @@
         });
         try {
           await mermaid.run({ nodes: mermaidNodes });
-          mermaidNodes.forEach((node) => {
-            const svg = node.querySelector('svg');
-            if (svg && svg.viewBox.baseVal.width) {
-              // Keep labels readable; wide diagrams scroll within the article.
-              svg.style.width = `${svg.viewBox.baseVal.width}px`;
-              svg.style.maxWidth = 'none';
-              node.tabIndex = 0;
-              node.setAttribute('aria-label', '图表，可横向滚动');
-            }
-          });
         } catch (error) {
           console.error('[mermaid] diagram render failed', error.message || String(error));
         }
@@ -284,8 +274,8 @@
         <div class="post-attach">
           <span class="post-pubtime">
             <i class="iconfont icon-updatetime mr-10" title="更新时间"></i>
-            <time datetime="2026-08-27T02:08:09+08:00">
-              2026-08-27 02:08
+            <time datetime="2026-10-25T15:53:09+08:00">
+              2026-10-25 15:53
             </time>
           </span>
           
@@ -742,10 +732,85 @@ flowchart TD
 </pre>
 <p>可以总结为：</p>
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">LdaNamedProperty a0, [0], [1]</span><br><span class="line">  -&gt; slot #1 记录 o.x 的 LoadProperty feedback</span><br><span class="line">  -&gt; f(a)、f(b) 让 slot #1 处于 MONOMORPHIC</span><br><span class="line">  -&gt; TurboFan 基于 MONOMORPHIC Map 反馈生成优化代码</span><br><span class="line">  -&gt; f(c) 传入不同 Map</span><br><span class="line">  -&gt; 优化代码触发 wrong map Deopt</span><br><span class="line">  -&gt; V8 回到解释器语义继续执行</span><br><span class="line">  -&gt; FeedbackVector 更新为 POLYMORPHIC</span><br></pre></td></tr></table></figure>
+<h2 id="从-ldanamedproperty-到-turbofan-图节点" tabindex="-1"><a class="headerlink" href="#从-ldanamedproperty-到-turbofan-图节点" aria-hidden="true"></a> 从 LdaNamedProperty 到 TurboFan 图节点</h2>
+<p>接着上面的实验，现在到源码里找三个具体位置：谁处理这条 bytecode、谁读取 slot #1 的 Map、谁生成属性读取的快速路径。以下行号对应实验提交 <code>bdaa7d66a37adcc1f1d81c9b0f834327a74ffe07</code>。</p>
+<h3 id="入口：谁处理-ldanamedproperty？" tabindex="-1"><a class="headerlink" href="#入口：谁处理-ldanamedproperty？" aria-hidden="true"></a> 入口：谁处理 LdaNamedProperty？</h3>
+<p>在实验机执行：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cd</span> /home/x2n/Documents/v8-cve-2020-6418/v8</span><br><span class="line">rg -n <span class="string">&#x27;VisitLdaNamedProperty&#x27;</span> src/compiler/bytecode-graph-builder.cc</span><br></pre></td></tr></table></figure>
+<p>找到 <a target="_blank" rel="noopener" href="https://github.com/v8/v8/blob/bdaa7d66a37adcc1f1d81c9b0f834327a74ffe07/src/compiler/bytecode-graph-builder.cc#L1849">VisitLdaNamedProperty()，1849 行</a>。它负责把这条指令转成编译器图中的操作。图可以先理解为相互连接的操作，连接表示“哪个操作要使用哪个结果”等关系。</p>
+<p>先看它怎样取得反馈位置：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">FeedbackSource feedback =</span><br><span class="line">    <span class="built_in">CreateFeedbackSource</span>(<span class="built_in">bytecode_iterator</span>().<span class="built_in">GetIndexOperand</span>(<span class="number">2</span>));</span><br></pre></td></tr></table></figure>
+<p><code>GetIndexOperand(2)</code> 读取第 3 个操作数。对前面的 <code>LdaNamedProperty a0, [0], [1]</code>，读出的就是 <code>1</code>。</p>
+<p><code>CreateFeedbackSource()</code> 再把它和当前编译使用的 FeedbackVector 放在一起：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">return</span> <span class="built_in">FeedbackSource</span>(<span class="built_in">feedback_vector</span>(), slot);</span><br></pre></td></tr></table></figure>
+<p>这样，后续阶段就能定位到“这个 FeedbackVector 的 slot #1”。这里先记录反馈的位置，具体 Map 留给后续代码读取。</p>
+<p>接着看创建节点的关键语句，省略中间分支：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">const</span> Operator* op = <span class="built_in">javascript</span>()-&gt;<span class="built_in">LoadNamed</span>(name.<span class="built_in">object</span>(), feedback);</span><br><span class="line"><span class="comment">// ...</span></span><br><span class="line">node = <span class="built_in">NewNode</span>(op, object);</span><br></pre></td></tr></table></figure>
+<p><code>LoadNamed(...)</code> 描述“读取名为 x 的属性”这项操作，<code>NewNode(...)</code> 把它和代表参数 <code>o</code> 的节点连接起来。创建出的节点叫 <code>JSLoadNamed</code>，同时保留了上面的反馈位置，供后续优化使用。</p>
+<p>到这里，bytecode 已经变成图中的属性读取操作。</p>
+<h3 id="读取反馈：哪一行取出了-map？" tabindex="-1"><a class="headerlink" href="#读取反馈：哪一行取出了-map？" aria-hidden="true"></a> 读取反馈：哪一行取出了 Map？</h3>
+<p>后续属性访问优化会通过 <code>JSHeapBroker</code> 查询反馈。继续看 <a target="_blank" rel="noopener" href="https://github.com/v8/v8/blob/bdaa7d66a37adcc1f1d81c9b0f834327a74ffe07/src/compiler/js-heap-broker.cc#L4624">js-heap-broker.cc:4624 的 ReadFeedbackForPropertyAccess()</a>，其中两处关键语句是：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">FeedbackNexus <span class="title">nexus</span><span class="params">(source.vector, source.slot)</span></span>;</span><br><span class="line"><span class="comment">// ...</span></span><br><span class="line">nexus.<span class="built_in">ExtractMaps</span>(&amp;maps);</span><br></pre></td></tr></table></figure>
+<p>第一行用 vector 和 slot 找到对应的反馈，<code>ExtractMaps</code> 则提取其中记录的 Map。它连接了前面 <code>%DebugPrint(f)</code> 打印出的反馈和编译器实际使用的 Map 集合。</p>
+<p>编译器可能使用已经处理并缓存的反馈；这里展示的是读取原始反馈时的入口。</p>
+<h3 id="生成快速路径：知道-map-后，还要做什么？" tabindex="-1"><a class="headerlink" href="#生成快速路径：知道-map-后，还要做什么？" aria-hidden="true"></a> 生成快速路径：知道 Map 后，还要做什么？</h3>
+<p>还要查清楚：<strong>在这个 Map 对应的布局里，属性 x 位于哪里，应该怎样读取？</strong></p>
+<p>这一步由 <code>AccessInfoFactory</code> 等代码分析属性描述，得到 <code>PropertyAccessInfo</code>。先把这个名字理解为“属性读取说明”：其中记录字段位置、值的表示形式等信息。</p>
+<p>拿到这份说明后，<a target="_blank" rel="noopener" href="https://github.com/v8/v8/blob/bdaa7d66a37adcc1f1d81c9b0f834327a74ffe07/src/compiler/js-native-context-specialization.cc#L1041">ReduceNamedAccess()</a> 会组织具体的读取路径。本例的普通数据属性路径涉及两个函数：</p>
+<table>
+<thead>
+<tr>
+<th>函数</th>
+<th>在图中构建什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://github.com/v8/v8/blob/bdaa7d66a37adcc1f1d81c9b0f834327a74ffe07/src/compiler/property-access-builder.cc#L84">BuildCheckMaps()</a></td>
+<td><code>CheckMaps</code>：检查 receiver 的 Map 是否属于允许集合</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://github.com/v8/v8/blob/bdaa7d66a37adcc1f1d81c9b0f834327a74ffe07/src/compiler/property-access-builder.cc#L186">BuildLoadDataField()</a></td>
+<td>根据字段位置等信息构建 <code>LoadField</code>，读取属性值</td>
+</tr>
+</tbody>
+</table>
+<p>其中 receiver 就是被读取属性的对象，在本例中是参数 <code>o</code>。字段位于对象内部还是外部的 properties 存储中，会影响具体读取方式。</p>
+<p>再往后，<a target="_blank" rel="noopener" href="https://github.com/v8/v8/blob/bdaa7d66a37adcc1f1d81c9b0f834327a74ffe07/src/compiler/effect-control-linearizer.cc#L1705">LowerCheckMaps()</a> 把 <code>CheckMaps</code> 展开为 Map 比较和失败分支，并在失败分支上使用 <code>DeoptimizeReason::kWrongMap</code>。这就是前面日志中的原因在编译器源码里的连接点。</p>
+<p>这里沿着本例的反馈路径阅读。源码还会尝试从已有图中推断 Map，并可能省去冗余检查；这些分支留到后续 Map 推断部分展开。</p>
+<h3 id="对照导出的图，确认节点确实发生了变化" tabindex="-1"><a class="headerlink" href="#对照导出的图，确认节点确实发生了变化" aria-hidden="true"></a> 对照导出的图，确认节点确实发生了变化</h3>
+<p>2026-10-18 导出的 <code>turbo-f-0.json</code> 提供了源码之外的直接证据：</p>
+<table>
+<thead>
+<tr>
+<th>图中的阶段</th>
+<th>观察到的节点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>V8.TFBytecodeGraphBuilder</code></td>
+<td><code>JSLoadNamed</code></td>
+</tr>
+<tr>
+<td><code>V8.TFInlining</code></td>
+<td><code>CheckMaps</code>、读取 x 的 <code>LoadField[+12]</code></td>
+</tr>
+<tr>
+<td><code>V8.TFEffectLinearization</code></td>
+<td>出现 <code>DeoptimizeUnless[..., WrongMap, ...]</code></td>
+</tr>
+</tbody>
+</table>
+<p>因此，可以在不同阶段的图里直接追踪：一个属性读取节点，怎样被改写成检查、字段读取和失败分支。<code>+12</code> 是这次构建中的字段偏移。</p>
+<p><code>TFInlining</code> 阶段也运行属性访问优化：<code>pipeline.cc</code> 的 <code>InliningPhase</code> 中注册了 <code>JSNativeContextSpecialization</code>，所以这里已经能看到改写结果。</p>
+<p>要复现这次观察，可用前面的测试文件导出图和优化代码：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">trace_dir=$(<span class="built_in">mktemp</span> -d /tmp/turbofan-feedback-XXXXXX)</span><br><span class="line"><span class="built_in">cd</span> <span class="string">&quot;<span class="variable">$trace_dir</span>&quot;</span></span><br><span class="line"></span><br><span class="line">/home/x2n/Documents/v8-cve-2020-6418/v8/out.gn/x64.cve.debug/d8 \</span><br><span class="line">  --allow-natives-syntax \</span><br><span class="line">  --trace-turbo \</span><br><span class="line">  --trace-turbo-filter=f \</span><br><span class="line">  --trace-turbo-path=<span class="string">&quot;<span class="variable">$trace_dir</span>&quot;</span> \</span><br><span class="line">  --trace-turbo-cfg-file=<span class="string">&quot;<span class="variable">$trace_dir</span>/turbo.cfg&quot;</span> \</span><br><span class="line">  --print-opt-code \</span><br><span class="line">  --print-opt-code-filter=f \</span><br><span class="line">  /home/x2n/Documents/v8-cve-2020-6418/testjs/map-feedback-deopt-03.js \</span><br><span class="line">  &gt; run.log 2&gt;&amp;1</span><br></pre></td></tr></table></figure>
+<p>当时的输出保存在实验机 <code>/tmp/turbofan-feedback-E8Qwye</code>，包含 <code>run.log</code>、<code>turbo-f-0.json</code> 和 <code>turbo.cfg</code>；临时目录清理后可以重新生成。</p>
 <h2 id="turbofan-优化流程总结" tabindex="-1"><a class="headerlink" href="#turbofan-优化流程总结" aria-hidden="true"></a> TurboFan 优化流程总结</h2>
 <p>通过这个实验，可以先把 TurboFan 的优化流程理解成：</p>
 <pre class="mermaid">%%{init: {&quot;flowchart&quot;: {&quot;htmlLabels&quot;: true, &quot;nodeSpacing&quot;: 60, &quot;rankSpacing&quot;: 65, &quot;wrappingWidth&quot;: 300}, &quot;themeVariables&quot;: {&quot;fontSize&quot;: &quot;15px&quot;}}}%%
-flowchart LR
+flowchart TD
     A[&quot;&lt;div style='min-width:170px'&gt;运行 JavaScript&lt;/div&gt;&quot;] --&gt; B[&quot;&lt;div style='min-width:200px'&gt;Ignition 执行 Bytecode&lt;/div&gt;&quot;]
     B --&gt; C[&quot;&lt;div style='min-width:180px'&gt;收集 Feedback&lt;/div&gt;&quot;]
     C --&gt; D[&quot;&lt;div style='min-width:180px'&gt;触发优化&lt;/div&gt;&quot;]
@@ -764,14 +829,7 @@ flowchart LR
 <p>这些推测通常由 Map check、类型 check 等检查保护。当检查失败时，V8 会通过 Deopt 回退到解释器，恢复普通 JavaScript 语义。</p>
 <p>这个实验中最重要的观察是：</p>
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">TurboFan 会相信之前的运行反馈，但这种相信不是无条件的。</span><br><span class="line">当对象 Map 和优化代码预期不一致时，V8 会触发 wrong map deopt。</span><br></pre></td></tr></table></figure>
-<p>后面继续学习 Deopt 时，需要重点理解：</p>
-<ul>
-<li>FeedbackVector 如何记录运行时反馈</li>
-<li>Map / HiddenClass 如何描述对象形状</li>
-<li>TurboFan 如何根据反馈生成优化代码</li>
-<li>FrameState 如何帮助 V8 从优化代码恢复到解释器状态</li>
-<li>为什么 JIT 漏洞经常出现在“优化假设被错误维持”的位置</li>
-</ul>
+<p>下一步先围绕一个问题学习：如果对象在一次 Map 检查之后被其他代码修改，后面的属性读取还能否使用原来的判断？理解这个问题后，再继续看 effect 链、Map 推断和 CVE-2020-6418。</p>
 
       </div>
       
@@ -787,7 +845,7 @@ flowchart LR
           <div class="post-attach">
             <span class="post-pubtime">
               <i class="iconfont icon-updatetime mr-10" title="更新时间"></i>
-              2026-08-27 02:08:09
+              2026-10-25 15:53:09
             </span>
             
                   <span class="post-tags">
@@ -841,7 +899,7 @@ flowchart LR
     <div class="title">目录</div>
     <div class="catalog-content">
       
-        <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%89%8D%E8%A8%80"><span class="toc-text"> 前言</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AE%9E%E9%AA%8C%E7%8E%AF%E5%A2%83"><span class="toc-text"> 实验环境</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AE%9E%E9%AA%8C%E7%9B%AE%E6%A0%87"><span class="toc-text"> 实验目标</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AE%9E%E9%AA%8C%E4%BB%A3%E7%A0%81"><span class="toc-text"> 实验代码</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BF%90%E8%A1%8C%E5%91%BD%E4%BB%A4"><span class="toc-text"> 运行命令</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%89%A7%E8%A1%8C%E6%B5%81%E7%A8%8B"><span class="toc-text"> 执行流程</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%B3%E9%94%AE%E8%BE%93%E5%87%BA"><span class="toc-text"> 关键输出</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%97%A5%E5%BF%97%E8%A7%A3%E6%9E%90"><span class="toc-text"> 日志解析</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BC%98%E5%8C%96%E6%97%A5%E5%BF%97"><span class="toc-text"> 优化日志</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BE%93%E5%87%BA-2-%E7%9A%84%E5%8E%9F%E5%9B%A0"><span class="toc-text"> 输出 2 的原因</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#wrong-map-%E7%9A%84%E5%8E%9F%E5%9B%A0"><span class="toc-text"> wrong map 的原因</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BE%93%E5%87%BA-nan-%E7%9A%84%E5%8E%9F%E5%9B%A0"><span class="toc-text"> 输出 NaN 的原因</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#deopt-%E7%9A%84%E4%BD%9C%E7%94%A8"><span class="toc-text"> Deopt 的作用</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BB%8E-bytecode-%E7%9C%8B%E5%B1%9E%E6%80%A7%E8%AE%BF%E9%97%AE%E5%8F%8D%E9%A6%88"><span class="toc-text"> 从 Bytecode 看属性访问反馈</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%8B%E8%AF%95%E4%BB%A3%E7%A0%81"><span class="toc-text"> 测试代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#trace-ic-%E6%B2%A1%E6%9C%89%E8%BE%93%E5%87%BA"><span class="toc-text"> trace-ic 没有输出</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#print-bytecode-%E8%BE%93%E5%87%BA"><span class="toc-text"> print-bytecode 输出</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#ldanamedproperty-%E7%9A%84%E5%90%AB%E4%B9%89"><span class="toc-text"> LdaNamedProperty 的含义</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B1%9E%E6%80%A7%E8%AF%BB%E5%8F%96%E4%B8%8E-feedback-%E7%9A%84%E5%85%B3%E7%B3%BB"><span class="toc-text"> 属性读取与 Feedback 的关系</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%A1%B6%E5%B1%82%E8%84%9A%E6%9C%AC-bytecode"><span class="toc-text"> 顶层脚本 bytecode</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BD%93%E5%89%8D%E5%B0%8F%E7%BB%93"><span class="toc-text"> 当前小结</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BB%8E-feedbackvector-%E7%9C%8B-monomorphic-%E5%92%8C-polymorphic"><span class="toc-text"> 从 FeedbackVector 看 MONOMORPHIC 和 POLYMORPHIC</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%8B%E8%AF%95%E4%BB%A3%E7%A0%81-1"><span class="toc-text"> 测试代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%8C%E6%95%B4%E8%B0%83%E8%AF%95%E8%BE%93%E5%87%BA"><span class="toc-text"> 完整调试输出</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#a%E3%80%81b-%E5%92%8C-c-%E7%9A%84-map-%E5%85%B3%E7%B3%BB"><span class="toc-text"> a、b 和 c 的 Map 关系</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#monomorphic-%E7%8A%B6%E6%80%81"><span class="toc-text"> MONOMORPHIC 状态</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#polymorphic-%E7%8A%B6%E6%80%81"><span class="toc-text"> POLYMORPHIC 状态</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#monomorphic%E3%80%81polymorphic%E3%80%81megamorphic"><span class="toc-text"> MONOMORPHIC、POLYMORPHIC、MEGAMORPHIC</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BD%93%E5%89%8D%E5%B0%8F%E7%BB%93-1"><span class="toc-text"> 当前小结</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BB%8E-monomorphic-feedback-%E5%88%B0-wrong-map-deopt"><span class="toc-text"> 从 MONOMORPHIC Feedback 到 wrong map Deopt</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%8B%E8%AF%95%E4%BB%A3%E7%A0%81-2"><span class="toc-text"> 测试代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%90%E8%A1%8C%E5%91%BD%E4%BB%A4-1"><span class="toc-text"> 运行命令</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%8C%E6%95%B4%E8%B0%83%E8%AF%95%E8%BE%93%E5%87%BA-1"><span class="toc-text"> 完整调试输出</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#bytecode-%E4%B8%8E-slot-%E5%AF%B9%E5%BA%94%E5%85%B3%E7%B3%BB"><span class="toc-text"> Bytecode 与 slot 对应关系</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BC%98%E5%8C%96%E5%89%8D%EF%BC%9Aloadproperty-%E5%A4%84%E4%BA%8E-monomorphic"><span class="toc-text"> 优化前：LoadProperty 处于 MONOMORPHIC</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#turbofan-%E4%BC%98%E5%8C%96"><span class="toc-text"> TurboFan 优化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BC%A0%E5%85%A5%E4%B8%8D%E5%90%8C-map-%E5%90%8E%E8%A7%A6%E5%8F%91-wrong-map-deopt"><span class="toc-text"> 传入不同 Map 后触发 wrong map Deopt</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#deopt-%E5%90%8E%EF%BC%9Aloadproperty-%E5%8F%98%E4%B8%BA-polymorphic"><span class="toc-text"> Deopt 后：LoadProperty 变为 POLYMORPHIC</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BD%93%E5%89%8D%E5%AE%9E%E9%AA%8C%E7%BB%93%E8%AE%BA"><span class="toc-text"> 当前实验结论</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#turbofan-%E4%BC%98%E5%8C%96%E6%B5%81%E7%A8%8B%E6%80%BB%E7%BB%93"><span class="toc-text"> TurboFan 优化流程总结</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%B0%8F%E7%BB%93"><span class="toc-text"> 小结</span></a></li></ol>
+        <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%89%8D%E8%A8%80"><span class="toc-text"> 前言</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AE%9E%E9%AA%8C%E7%8E%AF%E5%A2%83"><span class="toc-text"> 实验环境</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AE%9E%E9%AA%8C%E7%9B%AE%E6%A0%87"><span class="toc-text"> 实验目标</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AE%9E%E9%AA%8C%E4%BB%A3%E7%A0%81"><span class="toc-text"> 实验代码</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BF%90%E8%A1%8C%E5%91%BD%E4%BB%A4"><span class="toc-text"> 运行命令</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%89%A7%E8%A1%8C%E6%B5%81%E7%A8%8B"><span class="toc-text"> 执行流程</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%B3%E9%94%AE%E8%BE%93%E5%87%BA"><span class="toc-text"> 关键输出</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%97%A5%E5%BF%97%E8%A7%A3%E6%9E%90"><span class="toc-text"> 日志解析</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BC%98%E5%8C%96%E6%97%A5%E5%BF%97"><span class="toc-text"> 优化日志</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BE%93%E5%87%BA-2-%E7%9A%84%E5%8E%9F%E5%9B%A0"><span class="toc-text"> 输出 2 的原因</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#wrong-map-%E7%9A%84%E5%8E%9F%E5%9B%A0"><span class="toc-text"> wrong map 的原因</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BE%93%E5%87%BA-nan-%E7%9A%84%E5%8E%9F%E5%9B%A0"><span class="toc-text"> 输出 NaN 的原因</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#deopt-%E7%9A%84%E4%BD%9C%E7%94%A8"><span class="toc-text"> Deopt 的作用</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BB%8E-bytecode-%E7%9C%8B%E5%B1%9E%E6%80%A7%E8%AE%BF%E9%97%AE%E5%8F%8D%E9%A6%88"><span class="toc-text"> 从 Bytecode 看属性访问反馈</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%8B%E8%AF%95%E4%BB%A3%E7%A0%81"><span class="toc-text"> 测试代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#trace-ic-%E6%B2%A1%E6%9C%89%E8%BE%93%E5%87%BA"><span class="toc-text"> trace-ic 没有输出</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#print-bytecode-%E8%BE%93%E5%87%BA"><span class="toc-text"> print-bytecode 输出</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#ldanamedproperty-%E7%9A%84%E5%90%AB%E4%B9%89"><span class="toc-text"> LdaNamedProperty 的含义</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B1%9E%E6%80%A7%E8%AF%BB%E5%8F%96%E4%B8%8E-feedback-%E7%9A%84%E5%85%B3%E7%B3%BB"><span class="toc-text"> 属性读取与 Feedback 的关系</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%A1%B6%E5%B1%82%E8%84%9A%E6%9C%AC-bytecode"><span class="toc-text"> 顶层脚本 bytecode</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BD%93%E5%89%8D%E5%B0%8F%E7%BB%93"><span class="toc-text"> 当前小结</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BB%8E-feedbackvector-%E7%9C%8B-monomorphic-%E5%92%8C-polymorphic"><span class="toc-text"> 从 FeedbackVector 看 MONOMORPHIC 和 POLYMORPHIC</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%8B%E8%AF%95%E4%BB%A3%E7%A0%81-1"><span class="toc-text"> 测试代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%8C%E6%95%B4%E8%B0%83%E8%AF%95%E8%BE%93%E5%87%BA"><span class="toc-text"> 完整调试输出</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#a%E3%80%81b-%E5%92%8C-c-%E7%9A%84-map-%E5%85%B3%E7%B3%BB"><span class="toc-text"> a、b 和 c 的 Map 关系</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#monomorphic-%E7%8A%B6%E6%80%81"><span class="toc-text"> MONOMORPHIC 状态</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#polymorphic-%E7%8A%B6%E6%80%81"><span class="toc-text"> POLYMORPHIC 状态</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#monomorphic%E3%80%81polymorphic%E3%80%81megamorphic"><span class="toc-text"> MONOMORPHIC、POLYMORPHIC、MEGAMORPHIC</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BD%93%E5%89%8D%E5%B0%8F%E7%BB%93-1"><span class="toc-text"> 当前小结</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BB%8E-monomorphic-feedback-%E5%88%B0-wrong-map-deopt"><span class="toc-text"> 从 MONOMORPHIC Feedback 到 wrong map Deopt</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%8B%E8%AF%95%E4%BB%A3%E7%A0%81-2"><span class="toc-text"> 测试代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%90%E8%A1%8C%E5%91%BD%E4%BB%A4-1"><span class="toc-text"> 运行命令</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%8C%E6%95%B4%E8%B0%83%E8%AF%95%E8%BE%93%E5%87%BA-1"><span class="toc-text"> 完整调试输出</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#bytecode-%E4%B8%8E-slot-%E5%AF%B9%E5%BA%94%E5%85%B3%E7%B3%BB"><span class="toc-text"> Bytecode 与 slot 对应关系</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BC%98%E5%8C%96%E5%89%8D%EF%BC%9Aloadproperty-%E5%A4%84%E4%BA%8E-monomorphic"><span class="toc-text"> 优化前：LoadProperty 处于 MONOMORPHIC</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#turbofan-%E4%BC%98%E5%8C%96"><span class="toc-text"> TurboFan 优化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BC%A0%E5%85%A5%E4%B8%8D%E5%90%8C-map-%E5%90%8E%E8%A7%A6%E5%8F%91-wrong-map-deopt"><span class="toc-text"> 传入不同 Map 后触发 wrong map Deopt</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#deopt-%E5%90%8E%EF%BC%9Aloadproperty-%E5%8F%98%E4%B8%BA-polymorphic"><span class="toc-text"> Deopt 后：LoadProperty 变为 POLYMORPHIC</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BD%93%E5%89%8D%E5%AE%9E%E9%AA%8C%E7%BB%93%E8%AE%BA"><span class="toc-text"> 当前实验结论</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BB%8E-ldanamedproperty-%E5%88%B0-turbofan-%E5%9B%BE%E8%8A%82%E7%82%B9"><span class="toc-text"> 从 LdaNamedProperty 到 TurboFan 图节点</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%A5%E5%8F%A3%EF%BC%9A%E8%B0%81%E5%A4%84%E7%90%86-ldanamedproperty%EF%BC%9F"><span class="toc-text"> 入口：谁处理 LdaNamedProperty？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AF%BB%E5%8F%96%E5%8F%8D%E9%A6%88%EF%BC%9A%E5%93%AA%E4%B8%80%E8%A1%8C%E5%8F%96%E5%87%BA%E4%BA%86-map%EF%BC%9F"><span class="toc-text"> 读取反馈：哪一行取出了 Map？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%94%9F%E6%88%90%E5%BF%AB%E9%80%9F%E8%B7%AF%E5%BE%84%EF%BC%9A%E7%9F%A5%E9%81%93-map-%E5%90%8E%EF%BC%8C%E8%BF%98%E8%A6%81%E5%81%9A%E4%BB%80%E4%B9%88%EF%BC%9F"><span class="toc-text"> 生成快速路径：知道 Map 后，还要做什么？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%B9%E7%85%A7%E5%AF%BC%E5%87%BA%E7%9A%84%E5%9B%BE%EF%BC%8C%E7%A1%AE%E8%AE%A4%E8%8A%82%E7%82%B9%E7%A1%AE%E5%AE%9E%E5%8F%91%E7%94%9F%E4%BA%86%E5%8F%98%E5%8C%96"><span class="toc-text"> 对照导出的图，确认节点确实发生了变化</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#turbofan-%E4%BC%98%E5%8C%96%E6%B5%81%E7%A8%8B%E6%80%BB%E7%BB%93"><span class="toc-text"> TurboFan 优化流程总结</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%B0%8F%E7%BB%93"><span class="toc-text"> 小结</span></a></li></ol>
       
     </div>
   </div>

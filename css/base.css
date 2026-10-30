@@ -42,7 +42,7 @@ body.hidden {
   color: var(--color-text-md-content)
 }
 
-/* Mermaid 图表在窄屏上保持可读，并使用站点的表面色承接明暗模式。 */
+/* Mermaid 图表按正文宽度等比缩放，并跟随站点明暗模式。 */
 .markdown-body pre.mermaid {
   width: 100%;
   margin: 2.4rem 0;
@@ -60,6 +60,7 @@ body.hidden {
 
 .markdown-body .mermaid svg {
   display: inline-block;
+  max-width: 100%;
   height: auto;
 }
 
