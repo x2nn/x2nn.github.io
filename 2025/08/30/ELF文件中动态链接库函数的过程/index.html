@@ -9,7 +9,7 @@
   <!-- 搜索引擎摘要：优先页面自定义 description / excerpt / 正文前 160 字，最后回落到站点 description -->
   
   
-    <meta name="description" content="前言 本文开头首先介绍一下编译文件使用所使用的动态链接和静态链接的差异，再详细讲解一下动态链接的过程。一般使用的二进制程序都是动态链接的，因为其文件更小，节省内存，所以重心是放在动态链接上。 [1] 静态和动态链接文件的差异 在 Linux/Unix 系统里，可执行文件（ELF 格式居多）可以分为两种： 静态链接 ：所…" />
+    <meta name="description" content="前言 本文先介绍静态链接和动态链接的差异，再结合 PLT/GOT 讲解动态库函数的调用过程。Linux 桌面和服务器上的很多程序使用动态链接，本文也以它为重点。最初的学习资料见参考课程。 [1] 适用范围 ：下面主要讨论 Linux、glibc 和 x86 的传统 PLT 延迟绑定机制，实际调试截图来自 x86-64（…" />
   
   
     <meta name="keywords" content="X2n,Web安全,漏洞挖掘,渗透测试,SRC,内网渗透,Kubernetes 安全,云安全,安全研究,技术博客" />
@@ -36,7 +36,7 @@
   <meta property="og:site_name" content="Keep your passion for what you love !" />
   <meta property="og:title" content="ELF文件中动态链接的过程 | Keep your passion for what you love !" />
   
-    <meta property="og:description" content="前言 本文开头首先介绍一下编译文件使用所使用的动态链接和静态链接的差异，再详细讲解一下动态链接的过程。一般使用的二进制程序都是动态链接的，因为其文件更小，节省内存，所以重心是放在动态链接上。 [1] 静态和动态链接文件的差异 在 Linux/Unix 系统里，可执行文件（ELF 格式居多）可以分为两种： 静态链接 ：所…" />
+    <meta property="og:description" content="前言 本文先介绍静态链接和动态链接的差异，再结合 PLT/GOT 讲解动态库函数的调用过程。Linux 桌面和服务器上的很多程序使用动态链接，本文也以它为重点。最初的学习资料见参考课程。 [1] 适用范围 ：下面主要讨论 Linux、glibc 和 x86 的传统 PLT 延迟绑定机制，实际调试截图来自 x86-64（…" />
   
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://x2nn.github.io/2025/08/30/ELF文件中动态链接库函数的过程/" />
@@ -49,7 +49,7 @@
       <meta property="article:published_time" content="2025-08-30T12:25:56.000Z" />
     
     
-      <meta property="article:modified_time" content="2026-03-17T09:03:10.934Z" />
+      <meta property="article:modified_time" content="2026-11-01T08:07:40.697Z" />
     
     
       <meta property="article:tag" content="动态链接" />
@@ -60,7 +60,7 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="ELF文件中动态链接的过程 | Keep your passion for what you love !" />
   
-    <meta name="twitter:description" content="前言 本文开头首先介绍一下编译文件使用所使用的动态链接和静态链接的差异，再详细讲解一下动态链接的过程。一般使用的二进制程序都是动态链接的，因为其文件更小，节省内存，所以重心是放在动态链接上。 [1] 静态和动态链接文件的差异 在 Linux/Unix 系统里，可执行文件（ELF 格式居多）可以分为两种： 静态链接 ：所…" />
+    <meta name="twitter:description" content="前言 本文先介绍静态链接和动态链接的差异，再结合 PLT/GOT 讲解动态库函数的调用过程。Linux 桌面和服务器上的很多程序使用动态链接，本文也以它为重点。最初的学习资料见参考课程。 [1] 适用范围 ：下面主要讨论 Linux、glibc 和 x86 的传统 PLT 延迟绑定机制，实际调试截图来自 x86-64（…" />
   
   <meta name="twitter:image" content="https://x2nn.github.io/images/avatar.png" />
 
@@ -231,8 +231,8 @@
         <div class="post-attach">
           <span class="post-pubtime">
             <i class="iconfont icon-updatetime mr-10" title="更新时间"></i>
-            <time datetime="2026-03-17T17:03:10+08:00">
-              2026-03-17 17:03
+            <time datetime="2026-11-01T16:07:40+08:00">
+              2026-11-01 16:07
             </time>
           </span>
           
@@ -262,24 +262,26 @@
       </header>
       <div class="markdown-body">
         <h2 id="前言" tabindex="-1"><a class="headerlink" href="#前言" aria-hidden="true"></a> 前言</h2>
-<p>本文开头首先介绍一下编译文件使用所使用的动态链接和静态链接的差异，再详细讲解一下动态链接的过程。一般使用的二进制程序都是动态链接的，因为其文件更小，节省内存，所以重心是放在动态链接上。<sup class="footnote-ref"><a href="#fn1" id="fnref1">[1]</a></sup></p>
+<p>本文先介绍静态链接和动态链接的差异，再结合 PLT/GOT 讲解动态库函数的调用过程。Linux 桌面和服务器上的很多程序使用动态链接，本文也以它为重点。最初的学习资料见参考课程。<sup class="footnote-ref"><a href="#fn1" id="fnref1">[1]</a></sup></p>
+<p><strong>适用范围</strong>：下面主要讨论 Linux、glibc 和 x86 的传统 PLT 延迟绑定机制，实际调试截图来自 x86-64（LP64，指针为 8 字节）。部分流程图采用 i386 的 32 位写法，相关差异会单独标注；其他架构、启用 IBT 的 PLT，以及 <code>-fno-plt</code> 等编译方式，不能直接套用这里的指令和偏移。</p>
 <h2 id="静态和动态链接文件的差异" tabindex="-1"><a class="headerlink" href="#静态和动态链接文件的差异" aria-hidden="true"></a> 静态和动态链接文件的差异</h2>
-<p>在 Linux/Unix 系统里，可执行文件（ELF 格式居多）可以分为两种：</p>
+<p>以 Linux 的 ELF 可执行文件为例，可以按库的链接方式区分：</p>
 <ul>
-<li><strong>静态链接</strong>：所有依赖的库代码在编译时都被复制到可执行文件里，运行时不依赖外部库。</li>
-<li><strong>动态链接</strong>：可执行文件只包含“符号引用”，运行时由动态链接器（<code>ld.so</code> / <code>ld-linux.so</code>）把需要的库加载到进程内存空间，然后把函数地址解析好。</li>
+<li><strong>静态链接</strong>：在链接阶段，从静态库（通常是 <code>.a</code> 归档）中选取所需的目标文件并链接进可执行文件，并非复制整个库的全部函数。完全静态链接的程序，启动时不需要动态链接器加载这些共享库；它仍然依赖操作系统，程序也可能显式使用 <code>dlopen</code> 等运行时加载机制。</li>
+<li><strong>动态链接</strong>：可执行文件保留自己的代码，同时记录共享库依赖、动态符号和重定位信息。运行时由动态链接器（下文统称 <code>ld.so</code>）加载共享库并完成必要的重定位；部分函数地址可以延迟到首次调用时解析。</li>
 </ul>
+<p>同一个程序也可以混合链接静态库和共享库。</p>
 <p>动态链接的好处是：</p>
 <ul>
-<li>节省内存（多个进程共享同一个 <code>.so</code> 库副本）；</li>
-<li>节省磁盘空间；</li>
-<li>更新库更方便（比如升级 <code>libc.so</code>，所有程序都能受益）。</li>
+<li>多个进程可以共享同一个 <code>.so</code> 文件的只读代码页，减少物理内存占用；可写数据通常是各进程私有的，并不是整个库实例都共享。</li>
+<li>多个程序复用同一份库文件，通常可以减少整体磁盘占用。</li>
+<li>在 ABI 和符号版本兼容的前提下，可以更新共享库而不重新链接每个程序；已运行的进程通常仍使用原有映射，需要重启才会使用新版库。</li>
 </ul>
 <h3 id="编译后文件的差异" tabindex="-1"><a class="headerlink" href="#编译后文件的差异" aria-hidden="true"></a> 编译后文件的差异</h3>
-<p>动态链接一般比静态链接的文件大。<strong>静态链接其将库函数都写在了ELF文件中</strong>，所以编译后的文件比较大。动态链接只是将要用到的库函数标记一下，用到的时候直接调用，并没有直接写入到ELF文件中。</p>
+<p>对于相同的源程序和相近的构建选项，<strong>静态链接生成的可执行文件通常比动态链接版本大</strong>，因为它包含链接进来的库代码和数据。动态链接版本通常不包含共享库中这些函数的实现，但仍有动态链接元数据和跳转代码的开销。文件大小也受调试信息、优化和裁剪选项影响。</p>
 <p>同样的文件<code>1.c</code>文件：</p>
 <p>静态编译：</p>
-<figure class="highlight shell"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">gcc -fno-pie --static  -o statest 1.c</span><br></pre></td></tr></table></figure>
+<figure class="highlight shell"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">gcc -fno-pie -no-pie -static -o statest 1.c</span><br></pre></td></tr></table></figure>
 <p>动态编译：</p>
 <figure class="highlight shell"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">gcc -fno-pie -no-pie -o dytest 1.c</span><br></pre></td></tr></table></figure>
 <p>区别</p>
@@ -293,48 +295,47 @@
 <ul>
 <li>源代码中调用库函数（如 <code>printf(&quot;hello\n&quot;);</code>）。</li>
 <li>编译器编译时，并没有把 <code>printf</code> 的实现放进来，而是生成一个 <strong>符号引用</strong>。</li>
-<li>链接器 (<code>ld</code>) 把可执行文件和动态库的“符号表”关联，但不填充具体地址。</li>
-<li>在可执行文件中，会生成 <strong>PLT（Procedure Linkage Table）</strong> 和 <strong>GOT（Global Offset Table）</strong> 用于后续跳转。</li>
+<li>静态链接器（如 <code>ld</code>）读取目标文件和共享库的符号信息，完成当前可以确定的地址和重定位，并把需要运行时处理的引用记录在动态符号表、动态重定位表中；依赖库通常记录为 <code>DT_NEEDED</code> 条目。</li>
+<li>对本文这种传统外部函数调用，链接器生成 <strong>PLT（Procedure Linkage Table）</strong> 跳板和对应的 <strong>GOT（Global Offset Table）</strong> 槽位，并把调用点链接到 PLT。不是编译器独自生成最终的 PLT/GOT。</li>
 </ul>
 <p>📌 举例：<br>
-在 <code>main</code> 里调用 <code>printf</code>，编译器会让它跳转到 <strong><code>plt[printf]</code></strong>，而不是直接去 <code>libc.so</code>。</p>
+在 <code>main</code> 里调用 <code>printf</code>，最终生成的调用指令通常会指向 <strong><code>printf@plt</code></strong>。编译器可能把简单的 <code>printf</code> 调用优化成 <code>puts</code>，因此后面的示例用 <code>-fno-builtin-printf</code> 保留 <code>printf</code> 调用。</p>
 <h4 id="（2）运行阶段" tabindex="-1"><a class="headerlink" href="#（2）运行阶段" aria-hidden="true"></a> <strong>（2）运行阶段</strong></h4>
 <p>运行时由动态链接器负责，流程是这样的：</p>
 <ol>
 <li><strong>加载 ELF</strong>
 <ul>
-<li>当你执行一个程序，内核的 <code>execve</code> 会加载 ELF 文件，看到它依赖哪些共享库（在 ELF 的 <code>.dynamic</code> 段里）。</li>
-<li>内核加载程序本体后，把动态链接器（<code>ld.so</code>）也加载到进程空间。<strong>内核只负责加载程序本体和动态链接器，具体的共享库查找/加载工作由 <code>ld.so</code> 完成</strong></li>
+<li>Linux 内核处理 <code>execve</code> 时，根据程序头中的 <code>PT_LOAD</code> 映射可执行文件的可加载段，并从 <code>PT_INTERP</code> 取得解释器路径（例如 <code>/lib64/ld-linux-x86-64.so.2</code>）。</li>
+<li>内核映射解释器并把控制权交给它。<strong>解析 <code>DT_NEEDED</code>、查找和加载共享库由动态链接器负责</strong>，不是内核遍历 <code>.dynamic</code> 去寻找依赖库。运行时定位这些信息主要靠程序头和动态条目，不依赖节名。<sup class="footnote-ref"><a href="#fn2" id="fnref2">[2]</a></sup></li>
 </ul>
 </li>
 <li><strong>动态链接器查找库</strong>
 <ul>
-<li>动态链接器会在系统目录（如 <code>/lib</code>, <code>/usr/lib</code>）或 <code>LD_LIBRARY_PATH</code> 指定的路径里找到 <code>libc.so</code> 等库文件。</li>
-<li>然后把这些库映射（<code>mmap</code>）到进程内存。</li>
+<li>动态链接器读取主程序以及依赖库的动态信息，递归加载所需共享库，并把它们的可加载段映射到当前进程。</li>
+<li>glibc 下，对于不含 <code>/</code> 的依赖名，搜索会涉及 <code>DT_RPATH</code>（没有 <code>DT_RUNPATH</code> 时）、<code>LD_LIBRARY_PATH</code>、<code>DT_RUNPATH</code>、<code>/etc/ld.so.cache</code> 和系统默认目录；<code>RUNPATH</code> 只用于该对象的直接依赖，安全执行模式还会限制环境变量。实际 libc 依赖名通常是 <code>libc.so.6</code>。<sup class="footnote-ref"><a href="#fn3" id="fnref3">[3]</a></sup></li>
 </ul>
 </li>
 <li><strong>符号解析与重定位</strong>
 <ul>
-<li>可执行文件中函数调用是通过 PLT 表。</li>
-<li><strong>第一次调用</strong>某个库函数时，程序跳转到 <code>plt[func]</code>，<code>plt</code> 会间接跳到 <code>got[func]</code>。</li>
-<li><code>got[func]</code> 最开始指向动态链接器的一个“解析函数”（resolver）。</li>
-<li>动态链接器（<code>ld.so</code>）查找真正的符号地址（比如 <code>printf</code> 在 <code>libc.so</code> 的偏移），然后回写到 <code>got[func]</code>。</li>
-<li>之后的调用就可以直接通过 <code>got</code> 跳到 <code>printf</code>，不再需要解析。</li>
+<li>动态链接器在启动阶段完成必须提前处理的重定位。启用延迟绑定时，可把部分 PLT 函数重定位推迟到调用时处理。</li>
+<li><strong>首次经过尚未绑定的 PLT 表项调用</strong>某函数时，PLT 中的间接跳转读取对应 GOT 槽位；在传统 x86 PLT 中，该槽位初始指向这个 PLT 表项里的解析准备指令。</li>
+<li>这段代码提供重定位参数，再经 <code>PLT0</code> 进入动态链接器的 resolver。动态链接器按符号名、版本和查找作用域寻找定义，并把解析结果写回该 GOT 槽位。</li>
+<li>解析器随后转入目标函数，完成这一次调用。后续经过同一个 PLT 表项调用时，直接读取已更新的 GOT 槽位并跳到目标函数。</li>
 </ul>
 </li>
 </ol>
-<p>这种机制称为 <strong>Lazy Binding（延迟绑定）</strong>，好处是只解析真正用到的符号，提高启动速度。<br>
-如果用 <code>LD_BIND_NOW=1 ./a.out</code>，则会启用 <strong>Eager Binding</strong>，一开始就解析所有符号。</p>
+<p>这种机制称为 <strong>Lazy Binding（延迟绑定）</strong>，可以避免为未调用的 PLT 函数提前完成符号查找，从而减少启动开销。它延迟的是绑定，不是等到第一次调用才加载 <code>DT_NEEDED</code> 中的库。</p>
+<p>使用 <code>LD_BIND_NOW=1 ./a.out</code>，或在链接时使用 <code>-Wl,-z,now</code>，会要求提前完成原本可延迟的函数重定位。这里的“提前解析”针对加载对象所需的重定位，并不是遍历所有库中每个导出函数。<sup class="footnote-ref"><a href="#fn3" id="fnref3:1">[3:1]</a></sup></p>
 <h3 id="关键数据结构" tabindex="-1"><a class="headerlink" href="#关键数据结构" aria-hidden="true"></a> 关键数据结构</h3>
 <ul>
 <li><strong>PLT（Procedure Linkage Table）</strong>：保存一段“跳板”代码，程序调用库函数时跳到这里。</li>
-<li><strong>GOT（Global Offset Table）</strong>：保存函数或全局变量的实际地址。</li>
+<li><strong>GOT（Global Offset Table）</strong>：保存地址等运行时数据，包含用于访问函数、全局变量等的槽位；尚未完成延迟绑定的函数槽位并不是最终函数地址。</li>
 <li><strong>动态链接器 <code>ld.so</code></strong>：运行时负责加载库、解析符号、做重定位。</li>
 </ul>
 <h3 id="动态链接调用printf实际案例" tabindex="-1"><a class="headerlink" href="#动态链接调用printf实际案例" aria-hidden="true"></a> 动态链接调用printf实际案例</h3>
 <figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">()</span> &#123;</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;%s\n&quot;</span>, <span class="string">&quot;Hello&quot;</span>);</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
 <p>编译：</p>
-<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">gcc -fno-builtin-printf hello.c -o hello</span><br></pre></td></tr></table></figure>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">gcc -O0 -fplt -fno-builtin-printf -Wl,-z,lazy hello.c -o hello</span><br></pre></td></tr></table></figure>
 <p>查看依赖：</p>
 <figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">ldd hello</span><br><span class="line"><span class="comment"># 会看到 libc.so.6 是依赖的动态库</span></span><br></pre></td></tr></table></figure>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20260317165706107.png" alt="image-20260317165706107" loading="lazy" decoding="async"></p>
@@ -343,21 +344,23 @@
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20260317170201872.png" alt="image-20260317170201872" loading="lazy" decoding="async"></p>
 <p>运行时第一次调用 <code>printf</code>：</p>
 <ol>
-<li><code>main -&gt; printf@plt</code></li>
-<li><code>plt</code> 通过 <code>got</code> 里的入口跳到动态链接器 resolver</li>
-<li>resolver 找到 <a target="_blank" rel="noopener" href="http://libc.so">libc.so</a> 的 <code>printf</code> 实际地址，更新 <code>got</code></li>
-<li>后续 <code>printf</code> 调用直接跳到 <a target="_blank" rel="noopener" href="http://libc.so">libc.so</a> 里的实现</li>
+<li><code>main -&gt; printf@plt</code>。</li>
+<li>PLT 读取 GOT 槽位，先跳回 PLT 内的解析准备指令，再经 <code>PLT0</code> 进入 resolver。</li>
+<li>resolver 完成符号查找和 GOT 回填，并跳到 <code>printf</code> 实现；在没有符号替换等情况时，通常解析到 <code>libc.so.6</code>。</li>
+<li>后续调用仍经过 <code>printf@plt</code>，但其间接跳转已直接指向解析出的函数。</li>
 </ol>
+<p>下图是简化的数据流图，省略了 PLT 内部和 <code>PLT0</code> 的准备步骤。GOT 是被读取的数据，图中的箭头不表示 CPU 在 GOT 中执行指令。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250831105501989.png" alt="image-20250831105501989" loading="lazy" decoding="async"></p>
 <h3 id="总结" tabindex="-1"><a class="headerlink" href="#总结" aria-hidden="true"></a> 总结</h3>
 <p>动态链接的可执行文件调用库函数的核心机制是：</p>
 <ul>
-<li><strong>编译时</strong> 不嵌入库代码，只保留符号引用，生成 <strong>PLT/GOT</strong> 表。</li>
-<li><strong>运行时</strong> 动态链接器加载 <code>.so</code>，解析符号，把真实地址写入 GOT。</li>
-<li>程序通过 <strong>PLT -&gt; GOT -&gt; 实际函数地址</strong> 的链路完成调用。</li>
+<li><strong>编译和链接时</strong>，为本文涉及的共享库函数保留动态引用，并生成 PLT 跳板、GOT 槽位和重定位记录。</li>
+<li><strong>运行时</strong>，动态链接器加载共享库并处理重定位；采用延迟绑定的 PLT 槽位通常在首次调用时更新。</li>
+<li><strong>完成绑定后</strong>，调用点进入 PLT，由 PLT 读取 GOT 中的目标地址并跳转。</li>
 </ul>
+<p>PLT 延迟绑定只是动态链接的一种实现路径。例如 <code>-fno-plt</code> 可以生成直接经 GOT 的间接调用，对应的外部函数地址需要在装载时解析；程序内已确定的调用也可以直接跳转。<sup class="footnote-ref"><a href="#fn4" id="fnref4">[4]</a></sup></p>
 <h2 id="动态链接过程中相关结构" tabindex="-1"><a class="headerlink" href="#动态链接过程中相关结构" aria-hidden="true"></a> 动态链接过程中相关结构</h2>
-<p>下面这些结构是只有动态链接的程序才有具有。</p>
+<p>下面这些结构常用于动态链接，但不能仅凭出现 GOT/PLT 就断定程序一定是动态链接的。例如静态链接程序也可能为位置无关代码或 IFUNC 解析保留相关结构，静态 PIE 也可以包含 <code>.dynamic</code>。判断时应结合 <code>PT_INTERP</code>、<code>DT_NEEDED</code>、文件类型和重定位信息。<sup class="footnote-ref"><a href="#fn5" id="fnref5">[5]</a></sup></p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250831144201314.png" alt="image-20250831144201314" loading="lazy" decoding="async"></p>
 <h3 id="dynamic-section的作用" tabindex="-1"><a class="headerlink" href="#dynamic-section的作用" aria-hidden="true"></a> <code>.dynamic section</code>的作用</h3>
 <ol>
@@ -365,30 +368,30 @@
 <code>.dynamic</code> 包含一系列 <code>Elf32_Dyn</code> 或 <code>Elf64_Dyn</code> 结构体，每个结构体称为一个 <strong>动态条目（dynamic entry）</strong>，用来告诉动态链接器如何处理这个 ELF 文件。</li>
 <li><strong>内容示例</strong>（常见的动态条目）：
 <ul>
-<li><code>DT_NEEDED</code>：依赖的共享库（比如 <a target="_blank" rel="noopener" href="http://libc.so">libc.so</a>）</li>
-<li><code>DT_STRTAB</code>：字符串表地址（函数名、库名等）</li>
-<li><code>DT_SYMTAB</code>：符号表地址</li>
-<li><code>DT_PLTGOT</code>：指向 <strong>.got.plt</strong> 的指针</li>
+<li><code>DT_NEEDED</code>：依赖库名称在动态字符串表中的偏移（例如名称 <code>libc.so.6</code>）</li>
+<li><code>DT_STRTAB</code>：动态字符串表的虚拟地址（通常对应 <code>.dynstr</code>）</li>
+<li><code>DT_SYMTAB</code>：动态符号表的虚拟地址（通常对应 <code>.dynsym</code>）</li>
+<li><code>DT_PLTGOT</code>：与 PLT/GOT 有关的地址，含义由架构 ABI 定义；本文传统 x86 布局中用于定位 PLT 使用的 GOT</li>
+<li><code>DT_JMPREL</code> / <code>DT_PLTRELSZ</code> / <code>DT_PLTREL</code>：PLT 重定位表的地址、大小，以及采用 <code>REL</code> 还是 <code>RELA</code> 格式</li>
 <li><code>DT_INIT</code> / <code>DT_FINI</code>：初始化函数、结束函数的地址</li>
-<li><code>DT_REL</code> / <code>DT_RELA</code>：重定位表</li>
+<li><code>DT_REL</code> / <code>DT_RELA</code>：其他动态重定位表的地址，另有条目记录其大小和单项大小</li>
 <li><code>DT_DEBUG</code>：调试相关的结构（gdb 用）</li>
 </ul>
 </li>
 <li><strong>和 GOT/PLT 的关系</strong><br>
-动态链接器（<a target="_blank" rel="noopener" href="http://ld.so">ld.so</a>）在装载 ELF 时，会读取 <code>.dynamic</code> 段，根据里面的条目去解析符号、重定位 GOT/PLT 表项，从而在运行时将函数地址填充到 <code>.got.plt</code> 中。</li>
+<code>.dynamic</code> 是节（section），运行时由 <code>PT_DYNAMIC</code> 程序头定位。动态链接器根据这些动态条目找到符号和重定位信息，并按重定位类型更新目标位置；在本文的 PLT 延迟绑定路径中，更新的是 GOT 槽位，通常不需要改写 PLT 指令。地址类动态条目也不等于文件偏移，运行时解释时还要考虑对象的装载偏移。<sup class="footnote-ref"><a href="#fn2" id="fnref2:1">[2:1]</a></sup></li>
 </ol>
 <p>换句话说：</p>
 <ul>
 <li><code>.dynamic</code> 是一张“说明书”，告诉动态链接器要加载哪些库、符号表在哪、重定位信息在哪。</li>
 <li>动态链接器根据 <code>.dynamic</code> 提供的这些信息，<strong>去修正（fixup） <code>.got.plt</code></strong>，使得程序调用外部函数时能找到正确的地址。</li>
 </ul>
-<p>（这里的“修正”就是指，动态链接器在运行时 <strong>把函数的真实地址写入到对应的 .got.plt 表项中</strong>，替换掉原本的占位符，这里其实就是修之后，函数调用就可以<strong>直接跳转到目标函数的真实地址</strong>，而不需要再经过动态解析流程。）</p>
+<p>这里的“修正”指把解析出的地址写入对应的函数槽位。<code>.dynamic</code> 也服务于其他重定位、初始化和终结处理，并不只用于修正 <code>.got.plt</code>。</p>
 <h3 id="gotplt-的作用" tabindex="-1"><a class="headerlink" href="#gotplt-的作用" aria-hidden="true"></a> <code>.got.plt</code> 的作用</h3>
 <p><code>.got.plt</code> 的全称是 <strong>Global Offset Table for the Procedure Linkage Table</strong>，也就是 <strong>PLT 专用的 GOT 表</strong>。</p>
-<p><strong><code>.got.plt</code> 属于 <code>.got</code> 表的一部分</strong>，而不是 <code>.plt</code>。⚠️⚠️⚠️（注意！！！）</p>
-<p>它本质上还是 <strong>Global Offset Table (GOT)</strong>，只不过是 GOT 里<strong>专门留给 PLT 使用的那部分</strong>。</p>
+<p><strong>从用途上说，<code>.got.plt</code> 是 GOT 机制中供 PLT 使用的部分；从 ELF 节的组织上说，<code>.got</code> 和 <code>.got.plt</code> 通常是两个独立的节，不是嵌套关系。</strong> 它们也不属于存放指令的 <code>.plt</code>。具体是否分节、如何命名和排列，取决于链接器及选项。</p>
 <h4 id="主要作用" tabindex="-1"><a class="headerlink" href="#主要作用" aria-hidden="true"></a> 主要作用</h4>
-<p>这部分通常被单独命名为 <code>.got.plt</code>，但它实际上还是 <code>.got</code> 段中的一个子区间。</p>
+<p>传统 x86 布局下，这里既有供解析器使用的保留槽位，也有每个待绑定函数对应的地址槽位。</p>
 <ol>
 <li>
 <p><strong>存放动态链接函数的地址</strong></p>
@@ -404,7 +407,7 @@
 <li>
 <p><strong>支持延迟绑定（Lazy Binding）</strong></p>
 <ul>
-<li>一开始 <code>.got.plt</code> 表项指向的是 <strong>PLT 的下一条指令（即 <code>plt+6</code>）</strong>，会触发动态链接器去解析函数地址。</li>
+<li>对尚未绑定的函数槽位，传统 x86 PLT 中的初始目标通常是 <strong>该函数自己的 <code>func@plt+6</code></strong>，也就是第一条间接跳转之后的准备指令。这个偏移只适用于相应的指令布局，不是所有 PLT 都固定为 <code>+6</code>。</li>
 <li>当第一次调用某个函数时，动态链接器（<code>ld.so</code>）会解析符号，找到函数在共享库中的实际地址，然后<strong>把地址写回 <code>.got.plt</code> 表项</strong>。</li>
 <li>后续再次调用该函数时，程序直接从 <code>.got.plt</code> 里取到真实地址，不需要再调用动态解析器。</li>
 </ul>
@@ -413,11 +416,11 @@
 <h4 id="流程示例" tabindex="-1"><a class="headerlink" href="#流程示例" aria-hidden="true"></a> 流程示例</h4>
 <p>以 <code>printf()</code> 调用为例：</p>
 <ol>
-<li>程序调用 <code>printf@plt</code> → 跳到 <code>.plt</code> 段。</li>
+<li>程序调用 <code>printf@plt</code> → 进入 PLT 跳板代码。</li>
 <li><code>.plt</code> 里第一步会查 <code>.got.plt</code> 里对应的表项。
 <ul>
-<li><strong>如果是第一次调用，表项指向 <code>__dl_runtime_resolve</code>（动态解析函数）</strong>。</li>
-<li>动态链接器解析 <code>printf</code> 的真实地址。</li>
+<li><strong>如果尚未绑定，函数槽位先指向 PLT 内的准备指令，经 <code>PLT0</code> 才进入动态解析入口</strong>；直接保存 resolver 地址的是另一个保留 GOT 槽位。</li>
+<li>动态链接器解析 <code>printf</code> 的地址。</li>
 </ul>
 </li>
 <li>动态链接器把解析出的 <code>printf</code> 地址写回 <code>.got.plt</code>。</li>
@@ -426,85 +429,106 @@
 <p>👉 <strong>总结一句话</strong>：<br>
 <code>.got.plt</code> 就是一张“跳转表”，用来存放外部函数在运行时的真实地址。它配合 <code>.plt</code> 实现了 <strong>延迟绑定</strong>，让程序在第一次调用时解析地址，后面就能直接调用。</p>
 <h2 id="动态解析整个动态链接的过程" tabindex="-1"><a class="headerlink" href="#动态解析整个动态链接的过程" aria-hidden="true"></a> 动态解析整个动态链接的过程</h2>
-<p>假设代码中调用了一个在动态链接库中名为<code>foo</code>的函数，下面使用图演示</p>
+<p>假设代码调用了共享库中的 <code>foo</code>，下面用传统 x86 PLT 图示说明。</p>
+<p><strong>读图约定</strong>：旧图中的 <code>GOT+4</code> / <code>GOT+8</code> 是 i386 的字节偏移，分别表示保留槽位 <code>GOT[1]</code> / <code>GOT[2]</code>；x86-64（LP64）中对应 <code>GOT+8</code> / <code>GOT+16</code>。图中的 <code>push index</code> 统一理解为“压入定位 PLT 重定位记录的参数”，两种架构的编码含义见下文。旧图里的 <code>__dl_runtime_resolve</code> 是泛指解析入口，glibc 常见实际名称是 <code>_dl_runtime_resolve</code> 或带架构后缀的变体。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901224420954.png" alt="image-20250901224420954" loading="lazy" decoding="async"></p>
 <h3 id="进程首次调用foo" tabindex="-1"><a class="headerlink" href="#进程首次调用foo" aria-hidden="true"></a> 进程首次调用foo</h3>
-<p>这里的<code>.text</code>就是用户写的代码，<code>foo</code>就是我们代码中调用的动态链接库的代码，<code>plt</code>是程序中代码段里的一个保存了解析函数真实地址的一个节<sup class="footnote-ref"><a href="#fn2" id="fnref2">[2]</a></sup>，<code>plt0</code>是<code>plt</code>最开始的两段指令。<code>.got.plt</code>里面保存的数组，它存放的位置是数据段。</p>
+<p><code>.text</code> 通常存放程序指令，<code>.plt</code> 存放链接器生成的跳板指令；二者是节（section），通常映射进可执行的 <code>PT_LOAD</code> 段（segment）。<sup class="footnote-ref"><a href="#fn6" id="fnref6">[6]</a></sup> <code>PLT0</code> 是传统 PLT 的公共解析入口，其核心是压入对象标识并间接跳转到 resolver，后面还可能有填充指令。<code>.got.plt</code> 存放数据，通常映射进可写的加载段；其中部分或全部区域可能在重定位后受 RELRO 保护。</p>
 <p>首先是<code>.text</code>代码段调用<code>foo</code>函数。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901200633393.png" alt="image-20250901200633393" loading="lazy" decoding="async"></p>
 <h3 id="跳转到plt中的foo表项" tabindex="-1"><a class="headerlink" href="#跳转到plt中的foo表项" aria-hidden="true"></a> 跳转到.plt中的foo表项</h3>
 <p>跳转到<code>.plt</code>中的<code>foo</code>表项，<code>.plt</code>中的代码立即跳转到<code>.got.plt</code>中记录的地址。</p>
-<p>现在执行<code>jmp *(foo@GOT)</code>，跳转到<code>.got.plt</code>的<code>foo@GOT</code>的位置处。</p>
+<p>这里用 <code>jmp *(foo@GOT)</code> 表示一次内存间接跳转：CPU <strong>读取 <code>foo</code> 对应 GOT 槽位里的地址，再跳到该地址</strong>，不是跳到 GOT 槽位本身。该写法是示意，真实反汇编会带有架构对应的寻址方式。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901202255546.png" alt="image-20250901202255546" loading="lazy" decoding="async"></p>
 <h3 id="gotplt中记录的地址" tabindex="-1"><a class="headerlink" href="#gotplt中记录的地址" aria-hidden="true"></a> .got.plt中记录的地址</h3>
 <p>但是<code>foo@GOT</code>里面的内容是<code>foo@plt+6</code>，这个是<code>plt</code>表项下面的代码，又跳回到了<code>plt</code>，并且是跳到了<code>jmp</code>的下面的一行代码。</p>
-<p>这里解释一下<code>foo@plt+6</code>，这里的6是6个字节，<strong>因为<code>jmp *(foo@GOT)</code>刚好是6个字节</strong>，所以说<code>plt+6</code>刚好是跳过了<code>jmp</code>指令了，直接执行<code>push index</code>。</p>
+<p>这里的 <code>6</code> 是 6 个字节：在本文采用的传统 PLT 布局中，第一条内存间接 <code>jmp</code> 编码长 6 字节，因此 <code>foo@plt+6</code> 指向后面的 <code>push</code>。其他 PLT 布局可能不同，要以反汇编为准。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901202554412.png" alt="image-20250901202554412" loading="lazy" decoding="async"></p>
 <h3 id="回到plt解析foo的实际地址" tabindex="-1"><a class="headerlink" href="#回到plt解析foo的实际地址" aria-hidden="true"></a> 回到.plt,解析foo的实际地址</h3>
-<p>接下来就是连续要执行的4个汇编代码</p>
-<figure class="highlight shell"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">push index</span><br><span class="line">jmp  PLT0</span><br><span class="line">push *(GOT+4)</span><br><span class="line">jmp  *(GOT+8)</span><br></pre></td></tr></table></figure>
-<p>首先是<code>push index</code>，这里的<code>index</code>指的是调用的第<code>index</code>个外部函数，比如小结的开头，我们演示的图片中是调用了<code>foo</code>函数，<code>foo</code>函数在<code>plt</code>中对应调用的函数是第4个，那么<code>index</code>就是<code>0x4</code>。</p>
+<p>接下来执行的步骤可写为下面的伪汇编。这里把 GOT 当作指针数组，<code>GOT[1]</code> 和 <code>GOT[2]</code> 指保留槽位的内容，避免混淆字节偏移：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">push reloc_arg</span><br><span class="line">jmp  PLT0</span><br><span class="line">push GOT[1]      ; 当前调用对象的 link_map 指针</span><br><span class="line">jmp  GOT[2]      ; 间接跳到运行时解析入口</span><br></pre></td></tr></table></figure>
+<p>首先压入 <code>reloc_arg</code>，它用于定位<strong>当前调用对象的 PLT 重定位记录</strong>，不是按源代码顺序给外部函数编号。</p>
+<table>
+<thead>
+<tr>
+<th>传统 PLT</th>
+<th><code>reloc_arg</code> 的含义</th>
+<th><code>GOT[1]</code> / <code>GOT[2]</code> 的字节偏移</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>i386</td>
+<td><code>.rel.plt</code> 中对应记录的字节偏移；常规 <code>Elf32_Rel</code> 每项 8 字节</td>
+<td><code>+4</code> / <code>+8</code></td>
+</tr>
+<tr>
+<td>x86-64（LP64）</td>
+<td><code>.rela.plt</code> 中对应记录的从 0 开始的索引；常规 <code>Elf64_Rela</code> 每项 24 字节</td>
+<td><code>+8</code> / <code>+16</code></td>
+</tr>
+</tbody>
+</table>
+<p>例如第 4 条记录对应 x86-64 的索引 <code>3</code>，或 i386 的字节偏移 <code>3 * 8 = 24</code>。具体数值要核对 <code>readelf -rW</code> 和 PLT 反汇编。x86-64 的转换逻辑可在 glibc 的 <code>reloc_offset</code> 中看到。<sup class="footnote-ref"><a href="#fn7" id="fnref7">[7]</a></sup></p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901202715948.png" alt="image-20250901202715948" loading="lazy" decoding="async"></p>
 <p>再执行<code>jmp PLT0</code>跳转到<code>PLT0</code>。</p>
-<p>开始执行<code>push *(GOT+4)</code>。前面说过，一个可执行文件可能会引用不止一个动态链接库，这个汇编代码的作用就是去定位动态链接库，去哪一个动态链接库中去找我们调用的<code>foo</code>函数。</p>
+<p>接下来压入 <code>GOT[1]</code> 中的 <code>link_map</code> 指针。它标识<strong>拥有当前 PLT 和重定位表的对象</strong>，可能是主程序，也可能是某个共享库，并不是直接指定“提供 <code>foo</code> 的那一个库”。动态链接器借助该对象的动态信息和符号查找作用域解析引用。下图使用 i386 的 <code>GOT+4</code>；后面的 64 位实测中对应 <code>GOT+8</code>。<sup class="footnote-ref"><a href="#fn8" id="fnref8">[8]</a></sup></p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901202935766.png" alt="image-20250901202935766" loading="lazy" decoding="async"></p>
-<p>再执行<code>jmp *(GOT+8)</code>代码。前面已经执行了<code>push index</code>和<code>push *(GOT+4)</code>，这两个是为后续解析<code>foo</code>函数真实地址函数提供的参数，接下来就是跳转到解析函数真实地址的函数的位置，即执行<code>jmp *(GOT+8)</code>。</p>
+<p>最后从 <code>GOT[2]</code> 取出解析入口地址并间接跳转。前面准备的 <code>reloc_arg</code> 和 <code>link_map</code> 供解析过程使用。下图是 i386 的 <code>jmp *(GOT+8)</code>；x86-64 对应读取 <code>GOT+16</code> 的槽位。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901203038935.png" alt="image-20250901203038935" loading="lazy" decoding="async"></p>
 <h3 id="解析foo的真正地址填入gotplt中" tabindex="-1"><a class="headerlink" href="#解析foo的真正地址填入gotplt中" aria-hidden="true"></a> 解析foo的真正地址填入.got.plt中</h3>
-<p>这个解析<code>foo</code>函数真实地址的函数是<code>__dl_runtime_resolve</code>，<code>__dl_runtime_resolve</code>函数解析出<code>foo</code>函数的真正地址，填入到<code>.got.plt</code>中。</p>
+<p>glibc 的运行时解析入口是架构相关的汇编跳板，例如 x86-64 上的 <code>_dl_runtime_resolve_xsavec</code> 等变体。它保存调用现场并调用 <code>_dl_fixup</code>，后者完成符号解析和 GOT 回填。<sup class="footnote-ref"><a href="#fn9" id="fnref9">[9]</a></sup></p>
+<p><code>_dl_fixup</code> 通过 <code>DT_JMPREL</code> 找到对应的重定位记录，从 <code>r_info</code> 取得动态符号表索引，再由符号表和字符串表取得符号名，结合符号版本及查找作用域查找定义。对普通已定义函数，其运行时地址通常由定义对象的装载偏移加上符号值得到；IFUNC 还需要调用其专用 resolver 选择实现。重定位记录的 <code>r_offset</code> 则确定要更新的槽位位置。<sup class="footnote-ref"><a href="#fn9" id="fnref9:1">[9:1]</a></sup></p>
+<p>解析完成后，汇编跳板恢复现场并跳入 <code>foo</code>，完成<strong>第一次调用本身</strong>；<code>foo</code> 返回时回到原调用点之后。若存在 <code>LD_PRELOAD</code> 等符号替换，解析结果可能来自替换对象，不必然是链接时最初想到的那个库。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901222831276.png" alt="image-20250901222831276" loading="lazy" decoding="async"></p>
 <p>此后 <code>.got.plt</code> 中保存的是 <code>foo</code> 的真实地址</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901223019023.png" alt="image-20250901223019023" loading="lazy" decoding="async"></p>
 <h3 id="第二次调用foo" tabindex="-1"><a class="headerlink" href="#第二次调用foo" aria-hidden="true"></a> 第二次调用foo</h3>
-<p><code>call foo@plt</code>到<code>plt</code>然后直接跳转到<code>.got.plt</code>中存放<code>foo</code>函数真实地址的地方。</p>
+<p><code>call foo@plt</code> 仍进入 PLT。此时第一条间接跳转读取 GOT 槽位，取得的已经是绑定后的 <code>foo</code> 地址。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901203510933.png" alt="image-20250901203510933" loading="lazy" decoding="async"></p>
-<p>直接自<code>.got.plt</code>跳转到<code>foo</code>的真实地址，没有了第一次的解析地址过程。</p>
+<p>CPU 从 PLT 直接跳到 <code>foo</code>，跳过此前的 <code>push</code>、<code>PLT0</code> 和解析器路径。这里“直接”是指跳过解析过程，调用点仍经过 PLT。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901203624478.png" alt="image-20250901203624478" loading="lazy" decoding="async"></p>
 <h3 id="整个完整流程总结" tabindex="-1"><a class="headerlink" href="#整个完整流程总结" aria-hidden="true"></a> 整个完整流程总结</h3>
+<p>下图概括传统延迟绑定的路径。图中 <code>call resolver</code> 是概念示意，本文的 PLT0 实际通过间接 <code>jmp</code> 进入解析入口；GOT 方框表示地址读取或回填。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250901223526361.png" alt="image-20250901223526361" loading="lazy" decoding="async"></p>
 <h2 id="真实代码演示动态链接的过程" tabindex="-1"><a class="headerlink" href="#真实代码演示动态链接的过程" aria-hidden="true"></a> 真实代码演示动态链接的过程</h2>
 <p>测试的<code>dylink.c</code>代码：</p>
 <figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span><span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span><span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">()</span>&#123;</span><br><span class="line">    <span class="type">int</span> x = <span class="number">0</span>;</span><br><span class="line">    <span class="built_in">puts</span>(<span class="string">&quot;first!&quot;</span>);</span><br><span class="line">    x = <span class="number">1</span>;</span><br><span class="line">    <span class="built_in">puts</span>(<span class="string">&quot;second!&quot;</span>);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;once %d\n&quot;</span>,x);</span><br><span class="line">    <span class="built_in">exit</span>(<span class="number">0</span>);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
 <p>使用以下命令编译成可执行文件。</p>
-<figure class="highlight shell"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">gcc -no-pie -fno-pie -g -Wl,-z,lazy -Wl,--no-as-needed -fcf-protection=none -o link dylink.c</span><br></pre></td></tr></table></figure>
-<p>上面命令执行的参数的意义：</p>
+<figure class="highlight shell"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">gcc -O0 -g -fno-pie -no-pie -fplt -fno-builtin -Wl,-z,lazy -fcf-protection=none -o link dylink.c</span><br></pre></td></tr></table></figure>
+<p>这些命令面向 Linux x86-64 的 GCC/GNU 工具链，参数含义如下：</p>
 <ul>
-<li>
-<p>固定地址（非 PIE），容易调试和做漏洞利用。</p>
-</li>
-<li>
-<p>含调试信息（<code>-g</code>）。</p>
-</li>
-<li>
-<p>启用延迟绑定（PLT/GOT 可观察和利用）。</p>
-</li>
-<li>
-<p>保留所有链接库（即使没用到）。</p>
-</li>
-<li>
-<p>禁用 CET（Control-flow Enforcement Technology）（没有 <code>endbr64</code>，PLT 恢复成传统样子）。</p>
-</li>
+<li><code>-O0 -g</code>：关闭优化并保留调试信息，便于逐行观察。</li>
+<li><code>-fno-pie -no-pie</code>：分别控制代码生成和链接，生成普通非 PIE 可执行文件。主程序通常采用固定链接地址，但这<strong>不会关闭整个进程的 ASLR</strong>，共享库和栈等仍可随机化。</li>
+<li><code>-fplt</code>：采用经过 PLT 的外部调用方式；<code>-fno-builtin</code> 避免编译器把示例库函数调用替换或折叠。</li>
+<li><code>-Wl,-z,lazy</code>：请求延迟绑定。运行环境中的 <code>LD_BIND_NOW</code> 仍可能要求提前绑定。</li>
+<li><code>-fcf-protection=none</code>：关闭本次编译的控制流保护插桩，<strong>不保证整个二进制没有 <code>endbr64</code>，也不保证链接器生成传统 PLT</strong>。启动文件可能带有相关指令，链接器的 <code>-z ibtplt</code> / <code>-z ibt</code> 等设置也会影响 PLT。<sup class="footnote-ref"><a href="#fn10" id="fnref10">[10]</a></sup></li>
 </ul>
+<p>原实验命令中的 <code>-Wl,--no-as-needed</code> 会让链接器为其后参与链接的共享库保留 <code>DT_NEEDED</code> 条目，即使该库没有满足当前的未定义符号引用；这个例子不需要额外指定它。<sup class="footnote-ref"><a href="#fn11" id="fnref11">[11]</a></sup></p>
+<p>先核对实际生成的 ELF：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">readelf -hW <span class="built_in">link</span>       <span class="comment"># 确认 ELF64、x86-64 和文件类型</span></span><br><span class="line">readelf -lW <span class="built_in">link</span>       <span class="comment"># 查看 INTERP、LOAD、GNU_RELRO 等程序头</span></span><br><span class="line">readelf -dW <span class="built_in">link</span>       <span class="comment"># 查看 NEEDED、JMPREL，以及是否带 NOW 标志</span></span><br><span class="line">readelf -rW <span class="built_in">link</span>       <span class="comment"># 找到 puts/printf/exit 的 R_X86_64_JUMP_SLOT 槽位地址</span></span><br><span class="line">objdump -d -j .plt <span class="built_in">link</span></span><br></pre></td></tr></table></figure>
+<p><strong>RELRO 与绑定时机</strong>：传统延迟绑定需要相关函数槽位在运行时可写。常说的 Full RELRO 通常由 <code>-Wl,-z,relro,-z,now</code> 实现：先完成绑定，再把相应 GOT 区域设为只读；仅有 <code>-z relro</code> 并不等于所有函数都提前绑定，单独 <code>-z now</code> 也不等于 GOT 已受只读保护。<sup class="footnote-ref"><a href="#fn11" id="fnref11:1">[11:1]</a></sup></p>
+<p>下面保留原实验截图。截图中的具体地址、符号排列和 PLT 布局只属于当时的构建结果，复现时应以自己的输出为准。</p>
 <h3 id="可执行文件中的plt和got" tabindex="-1"><a class="headerlink" href="#可执行文件中的plt和got" aria-hidden="true"></a> 可执行文件中的plt和got</h3>
 <p>使用<code>gdb</code>对编译的可执行文件进行查看，查看<code>plt</code>和<code>got</code>中的内容：</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250902200548366.png" alt="image-20250902200548366" loading="lazy" decoding="async"></p>
-<p>再详细查看<code>plt</code>，<code>x 0x401030</code>查看<code>0x401030</code>中的内容，<code>x/20</code>查看20个，每行是16个字节，刚好16个字节就是一个函数的<code>plt</code>表项目、</p>
+<p>再详细查看 PLT。GDB 的 <code>x/nfu addr</code> 中，<code>n</code> 是读取的单元数量，<code>f</code> 是显示格式，<code>u</code> 是单元大小；省略时会沿用默认值或此前设置。截图中的 <code>x/20 0x401030</code> 使用 4 字节单元，读取 20 个单元，共 80 字节；每行显示 4 个单元才是 16 字节，并不是 <code>x/20</code> 本身规定每行 16 字节。看指令可明确使用 <code>x/12i 0x401030</code>，看一个传统 16 字节 PLT 表项的原始字节可用 <code>x/16bx 0x401030</code>。<sup class="footnote-ref"><a href="#fn12" id="fnref12">[12]</a></sup></p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250902200803128.png" alt="image-20250902200803128" loading="lazy" decoding="async"></p>
-<p>使用<code>IDA pro</code>查看<code>link</code>可执行文件，和<code>gdb</code>中的一样，一个表项16个字节，<code>0x10 = 0x401056 - 0x401046</code>。这个内容是属于代码段。</p>
+<p>使用 IDA Pro 查看 <code>link</code>，该样本的传统 PLT 表项间距为 16 字节，例如 <code>0x401056 - 0x401046 = 0x10</code>。这里比较的是相邻表项中相同位置的指令地址；16 字节是此布局的大小，不是所有 ELF 的通用规定。这部分是可执行代码。</p>
 <p>这里就对应了我们前面说到的汇编代码：</p>
-<figure class="highlight shell"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">push index</span><br><span class="line">jump PLT0</span><br></pre></td></tr></table></figure>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">push reloc_index  ; 示意：x86-64 中的重定位记录索引</span><br><span class="line">jmp  PLT0</span><br></pre></td></tr></table></figure>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250902203058235.png" alt="image-20250902203058235" loading="lazy" decoding="async"></p>
-<p>下面这个是数据段的<code>.got</code>中的<code>.got.plt</code>，其中对应了调用的三个函数<code>puts</code>、<code>printf</code>和<code>exit</code>。</p>
-<p>在<code>.got</code>表项中是一个数组，从图中地址可以看出，每个函数占用的字节是8字节。我们这里是64位的地址，所以需要8字节来表示地址，8*8=64位刚好。所以，这里的每个表项的实际内容，就是函数在动态链接库中的真实地址。</p>
+<p>下面是 <code>.got.plt</code> 节，红框标出了 <code>puts</code>、<code>printf</code> 和 <code>exit</code> 的函数槽位。前面还有三个保留槽位：该样本中的首项指向 <code>_DYNAMIC</code>，后两项在装载时可由动态链接器设置为 <code>link_map</code> 和 resolver 地址。</p>
+<p>从图中地址可以看出，LP64 下每个 GOT 地址槽位占 8 字节，<strong>不是函数代码本身只占 8 字节</strong>。IDA 静态查看的是文件初始内容：尚未绑定的函数槽位通常保存相应的 <code>func@plt+6</code>。图中的 <code>dq offset ...</code> 标签不能被当作已经解析出的 libc 运行时地址；后两项保留槽位在文件里也可能还是 0。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250902203737403.png" alt="image-20250902203737403" loading="lazy" decoding="async"></p>
 <h3 id="gdb动态调试查看gotplt的变化" tabindex="-1"><a class="headerlink" href="#gdb动态调试查看gotplt的变化" aria-hidden="true"></a> gdb动态调试查看.got.plt的变化</h3>
 <p>调试可执行文件</p>
-<figure class="highlight shell"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">gdb link</span><br><span class="line">b main </span><br><span class="line">r </span><br></pre></td></tr></table></figure>
-<p>此时还没执行到<code>puts</code>函数，所以和前面说的一样<code>.got.plt</code>中是<code>plt+6</code>还没有真实的地址，要看第一次调用<code>puts</code>，把真实的地址修正，写入到<code>.got.plt</code>对应的<code>puts</code>函数的位置。</p>
+<figure class="highlight shell"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">gdb link</span><br><span class="line"><span class="meta prompt_"># </span><span class="language-bash">进入 GDB 后：</span></span><br><span class="line">unset environment LD_BIND_NOW</span><br><span class="line">break main</span><br><span class="line">run</span><br></pre></td></tr></table></figure>
+<p>对于本例，若已经确认启用延迟绑定，且主程序这个 <code>puts</code> PLT 槽位此前未被使用，那么在 <code>main</code> 处它仍指向 <code>puts@plt+6</code>。先用 <code>readelf -rW link</code> 找出槽位地址，再在 GDB 中读取；原截图的 <code>puts</code> 槽位是 <code>0x404018</code>，可用 <code>x/gx 0x404018</code> 查看。若已经是 libc 地址，应先检查 NOW 标志和此前是否发生过绑定，不能仅凭“还没执行到 main 中的 puts”断定它未解析。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250902210340206.png" alt="image-20250902210340206" loading="lazy" decoding="async"></p>
-<p><code>n</code>，执行下一步。执行完<code>puts</code>以后，成功把动态链接库中的<code>puts</code>的真实地址写入到了<code>.got.plt</code>中<code>puts</code>函数对应的表项。后续调用就直接走<code>.got.plt</code>中的真实地址。</p>
+<p><code>next</code>（缩写 <code>n</code>）按源代码行推进，必要时执行多次，直到越过第一次 <code>puts</code> 调用，再查看同一个 GOT 槽位。常规 glibc 延迟绑定会把解析出的 <code>puts</code> 地址写回该槽位，后续经过这一 PLT 表项的调用读取更新后的地址。若要观察 PLT 内部指令，改用 <code>stepi</code>（<code>si</code>）。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250902210646268.png" alt="image-20250902210646268" loading="lazy" decoding="async"></p>
-<p>那么我们查看一下这个真实地址，<code>x/20x 0x7ffff7e08e50</code>，然后也可以看一看汇编代码<code>disass 0x7ffff7e08e50</code>。</p>
+<p>接着查看槽位中读出的目标地址。原截图里是 <code>0x7ffff7e08e50</code>，可用 <code>x/20i 0x7ffff7e08e50</code> 查看指令，或用 <code>disassemble 0x7ffff7e08e50</code> 查看所在函数。这里必须替换成自己读到的地址；<code>x/20x</code> 显示的是十六进制内存单元，并不是反汇编。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250902211208822.png" alt="image-20250902211208822" loading="lazy" decoding="async"></p>
 <p>对于还没有写入真实地址的<code>printf</code>，我们也可以看其反汇编的代码<code>disass 0x401046</code>，就是前面IDA pro中的内容。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250902211603574.png" alt="image-20250902211603574" loading="lazy" decoding="async"></p>
@@ -512,14 +536,34 @@
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250902211746393.png" alt="image-20250902211746393" loading="lazy" decoding="async"></p>
 <p><code>n</code>，再继续执行。写入了<code>printf</code>的真实地址。</p>
 <p><img src="/2025/08/30/ELF%E6%96%87%E4%BB%B6%E4%B8%AD%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5%E5%BA%93%E5%87%BD%E6%95%B0%E7%9A%84%E8%BF%87%E7%A8%8B/image-20250902211852809.png" alt="image-20250902211852809" loading="lazy" decoding="async"></p>
-<p>再<code>n</code>就执行到了<code>exit(0)</code>，程序就结束了。</p>
+<p>继续用 <code>next</code> 越过 <code>exit(0)</code> 后，程序结束。具体需要几次 <code>next</code> 取决于当前停在哪一行及调试行信息。</p>
 <h2 id="参考" tabindex="-1"><a class="headerlink" href="#参考" aria-hidden="true"></a> 参考</h2>
 <hr class="footnotes-sep">
 <section class="footnotes">
 <ol class="footnotes-list">
 <li id="fn1" class="footnote-item"><p>【XMCVE 2020 CTF Pwn入门课程】<a target="_blank" rel="noopener" href="https://www.bilibili.com/video/BV1854y1y7Ro?p=4&amp;vd_source=40fffae7c3c0198962dc9cf9689a1a8a">https://www.bilibili.com/video/BV1854y1y7Ro?p=4&amp;vd_source=40fffae7c3c0198962dc9cf9689a1a8a</a> <a href="#fnref1" class="footnote-backref">↩︎</a></p>
 </li>
-<li id="fn2" class="footnote-item"><p><a href="https://x2nn.github.io/2025/08/16/pwn%E5%9F%BA%E7%A1%80%E7%9F%A5%E8%AF%86%E9%83%A8%E5%88%86/#%E6%AE%B5segment%E4%B8%8E%E8%8A%82section">https://x2nn.github.io/2025/08/16/pwn基础知识部分/#段segment与节section</a> <a href="#fnref2" class="footnote-backref">↩︎</a></p>
+<li id="fn2" class="footnote-item"><p><a target="_blank" rel="noopener" href="https://gabi.xinuos.com/elf/08-dynamic.html">System V gABI：Dynamic Linking</a>，参见 Program Interpreter、Dynamic Linker 和 Dynamic Section。 <a href="#fnref2" class="footnote-backref">↩︎</a> <a href="#fnref2:1" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn3" class="footnote-item"><p><a target="_blank" rel="noopener" href="https://man7.org/linux/man-pages/man8/ld.so.8.html">Linux man-pages：ld.so(8)</a>，参见库搜索路径、<code>LD_BIND_NOW</code> 和 <code>LD_PRELOAD</code>。 <a href="#fnref3" class="footnote-backref">↩︎</a> <a href="#fnref3:1" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn4" class="footnote-item"><p><a target="_blank" rel="noopener" href="https://gcc.gnu.org/onlinedocs/gcc/Code-Gen-Options.html">GCC：Code Generation Options</a>，参见 <code>-fno-plt</code>。 <a href="#fnref4" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn5" class="footnote-item"><p><a target="_blank" rel="noopener" href="https://github.com/bminor/glibc/blob/master/elf/dl-reloc-static-pie.c">glibc：静态 PIE 自重定位</a> 和 <a target="_blank" rel="noopener" href="https://github.com/bminor/glibc/blob/master/csu/libc-start.c">静态启动中的 IFUNC 重定位</a>，参见 <code>apply_irel</code>。 <a href="#fnref5" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn6" class="footnote-item"><p><a href="https://x2nn.github.io/2025/08/16/pwn%E5%9F%BA%E7%A1%80%E7%9F%A5%E8%AF%86%E9%83%A8%E5%88%86/#%E6%AE%B5segment%E4%B8%8E%E8%8A%82section">https://x2nn.github.io/2025/08/16/pwn基础知识部分/#段segment与节section</a> <a href="#fnref6" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn7" class="footnote-item"><p><a target="_blank" rel="noopener" href="https://github.com/bminor/glibc/blob/master/sysdeps/x86_64/dl-runtime.h">glibc：x86-64 的重定位索引转换</a>、<a target="_blank" rel="noopener" href="https://github.com/bminor/glibc/blob/master/sysdeps/i386/dl-machine.h">i386 PLT 初始化</a> 和 <a target="_blank" rel="noopener" href="https://github.com/bminor/glibc/blob/master/elf/dl-runtime.h">通用重定位偏移转换</a>。 <a href="#fnref7" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn8" class="footnote-item"><p><a target="_blank" rel="noopener" href="https://github.com/bminor/glibc/blob/master/sysdeps/x86_64/dl-machine.h">glibc：x86-64 的 GOT 初始化</a>，参见 <code>elf_machine_runtime_setup</code>。 <a href="#fnref8" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn9" class="footnote-item"><p><a target="_blank" rel="noopener" href="https://github.com/bminor/glibc/blob/master/elf/dl-runtime.c">glibc：<code>_dl_fixup</code></a> 和 <a target="_blank" rel="noopener" href="https://github.com/bminor/glibc/blob/master/sysdeps/x86_64/dl-trampoline.h">x86-64 resolver 跳板</a>。 <a href="#fnref9" class="footnote-backref">↩︎</a> <a href="#fnref9:1" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn10" class="footnote-item"><p><a target="_blank" rel="noopener" href="https://gcc.gnu.org/onlinedocs/gcc/Instrumentation-Options.html">GCC：Instrumentation Options</a>，参见 <code>-fcf-protection</code>。 <a href="#fnref10" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn11" class="footnote-item"><p><a target="_blank" rel="noopener" href="https://sourceware.org/binutils/docs/ld/Options.html">GNU ld：Options</a>，参见 <code>--as-needed</code>、<code>lazy</code>、<code>now</code>、<code>relro</code>、<code>ibtplt</code> 和 <code>ibt</code>。 <a href="#fnref11" class="footnote-backref">↩︎</a> <a href="#fnref11:1" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn12" class="footnote-item"><p><a target="_blank" rel="noopener" href="https://sourceware.org/gdb/current/onlinedocs/gdb.html/Memory.html">GDB：Examining Memory</a>。 <a href="#fnref12" class="footnote-backref">↩︎</a></p>
 </li>
 </ol>
 </section>
@@ -538,7 +582,7 @@
           <div class="post-attach">
             <span class="post-pubtime">
               <i class="iconfont icon-updatetime mr-10" title="更新时间"></i>
-              2026-03-17 17:03:10
+              2026-11-01 16:07:40
             </span>
             
                   <span class="post-tags">
