@@ -113,6 +113,10 @@
 
   
 
+  
+    <script src="https://analytics.ahrefs.com/analytics.js" data-key="W3FEKWuQdJorASK0d+NOhA" async></script>
+  
+
   <!-- Cloudflare Web Analytics（零 cookie、隐私友好） -->
   
     <script defer src="https://static.cloudflareinsights.com/beacon.min.js"
@@ -180,6 +184,79 @@
 <script src="/js/activeNav.js"></script>
 
 
+
+      <div class="tools-bar">
+        <button type="button" aria-label="返回顶部" class="back-to-top tools-bar-item hidden">
+  <i aria-hidden="true" class="iconfont icon-chevronup"></i>
+</button>
+
+
+<script src="/js/backtotop.js"></script>
+
+
+
+        
+  <button type="button" class="search-icon tools-bar-item" id="search-icon" aria-label="站内搜索" aria-haspopup="dialog" aria-controls="search-dialog">
+    <i class="iconfont icon-search" aria-hidden="true"></i>
+  </button>
+
+  <dialog class="search-overlay" id="search-dialog" aria-label="站内搜索">
+    <div class="search-content">
+      <div class="search-title">
+        <i class="iconfont icon-search" aria-hidden="true"></i>
+        <input type="text" class="search-input" id="search-input" aria-label="搜索关键词" autofocus
+               placeholder="搜索...">
+        <button type="button" id="search-close-icon" aria-label="关闭搜索">
+          <i class="iconfont icon-close" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="search-result" id="search-result"></div>
+    </div>
+  </dialog>
+  
+<script src="/js/search.js"></script>
+
+
+
+
+        
+  <button type="button" aria-label="切换深色模式" class="tools-bar-item theme-icon" id="switch-color-scheme">
+    <i aria-hidden="true" id="theme-icon" class="iconfont icon-moon"></i>
+  </button>
+
+  
+<script src="/js/colorscheme.js"></script>
+
+
+
+
+
+        
+  
+    <div class="share-icon tools-bar-item">
+      <button type="button" id="share-icon" aria-label="分享" aria-expanded="false">
+        <i class="iconfont iconshare"></i>
+      </button>
+      <div class="share-content hidden">
+        
+          <a class="share-item" href="https://twitter.com/intent/tweet?text=' + Electron%E4%B8%ADpreload%E4%B8%AD%E7%9A%84%E5%AE%89%E5%85%A8%E9%97%AE%E9%A2%98 + '&url=' + https%3A%2F%2Fx2nn.github.io%2F2025%2F09%2F07%2FElectron%25E4%25B8%25ADpreload%25E4%25BD%25BF%25E7%2594%25A8%25E7%259B%25B8%25E5%2585%25B3%25E7%259A%2584%25E5%25AE%2589%25E5%2585%25A8%25E9%2597%25AE%25E9%25A2%2598%2F + '" target="_blank" title="Twitter">
+            <i class="iconfont icon-twitter"></i>
+          </a>
+        
+        
+          <a class="share-item" href="https://www.facebook.com/sharer.php?u=https://x2nn.github.io/2025/09/07/Electron%E4%B8%ADpreload%E4%BD%BF%E7%94%A8%E7%9B%B8%E5%85%B3%E7%9A%84%E5%AE%89%E5%85%A8%E9%97%AE%E9%A2%98/" target="_blank" title="Facebook">
+            <i class="iconfont icon-facebooksquare"></i>
+          </a>
+        
+      </div>
+    </div>
+  
+  
+<script src="/js/shares.js"></script>
+
+
+
+      </div>
 
       <div class="flex-container">
         <!-- 文章详情页，展示文章具体内容，url形式：https://yoursite/文章标题/ -->
@@ -407,9 +484,9 @@
       
     </div>
     
-  <div id="btn-catalog" class="btn-catalog" role="button" tabindex="0" aria-controls="catalog" aria-expanded="false" title="目录">
-    <i class="iconfont icon-catalog"></i>
-  </div>
+  <button type="button" id="btn-catalog" class="btn-catalog" aria-label="文章目录" aria-controls="catalog" aria-expanded="false" title="目录">
+    <i class="iconfont icon-catalog" aria-hidden="true"></i>
+  </button>
   <div id="catalog-backdrop" class="catalog-backdrop hidden" aria-hidden="true"></div>
   <div class="post-catalog hidden" id="catalog">
     <div class="title">目录</div>
@@ -516,142 +593,6 @@
   
   
 </div>
-
-      </div>
-
-      <div class="tools-bar">
-        <div class="back-to-top tools-bar-item hidden">
-  <a href="javascript: void(0)">
-    <i class="iconfont icon-chevronup"></i>
-  </a>
-</div>
-
-
-<script src="/js/backtotop.js"></script>
-
-
-
-        
-  <div class="search-icon tools-bar-item" id="search-icon">
-    <a href="javascript: void(0)">
-      <i class="iconfont icon-search"></i>
-    </a>
-  </div>
-
-  <div class="search-overlay hidden">
-    <div class="search-content" tabindex="0">
-      <div class="search-title">
-        <span class="search-icon-input">
-          <a href="javascript: void(0)">
-            <i class="iconfont icon-search"></i>
-          </a>
-        </span>
-        
-          <input type="text" class="search-input" id="search-input" placeholder="搜索...">
-        
-        <span class="search-close-icon" id="search-close-icon">
-          <a href="javascript: void(0)">
-            <i class="iconfont icon-close"></i>
-          </a>
-        </span>
-      </div>
-      <div class="search-result" id="search-result"></div>
-    </div>
-  </div>
-
-  
-<script src="/js/search.js"></script>
-
-  <script type="text/javascript">
-    var inputArea = document.querySelector("#search-input")
-    var searchOverlayArea = document.querySelector(".search-overlay")
-    var resultArea = document.querySelector("#search-result")
-    var localSearchLoaded = false
-
-    function ensureSearchFile() {
-      if (!localSearchLoaded && typeof getSearchFile === 'function') {
-        localSearchLoaded = true
-        getSearchFile()
-      }
-    }
-
-    function openOrHideSearchContent() {
-      let isHidden = searchOverlayArea.classList.contains('hidden')
-      if (isHidden) {
-        searchOverlayArea.classList.remove('hidden')
-        document.body.classList.add('hidden')
-        ensureSearchFile()
-        setTimeout(function() {
-          inputArea.focus()
-        }, 80)
-      } else {
-        searchOverlayArea.classList.add('hidden')
-        document.body.classList.remove('hidden')
-      }
-    }
-
-    function blurSearchContent(e) {
-      if (e.target === searchOverlayArea) {
-        openOrHideSearchContent()
-      }
-    }
-
-    document.querySelector("#search-icon").addEventListener("click", openOrHideSearchContent, false)
-    document.querySelector("#search-close-icon").addEventListener("click", openOrHideSearchContent, false)
-    searchOverlayArea.addEventListener("click", blurSearchContent, false)
-    document.addEventListener("keydown", function(e) {
-      if (e.key === "Escape" && !searchOverlayArea.classList.contains('hidden')) {
-        openOrHideSearchContent()
-      }
-    }, false)
-
-    document.querySelector("#search-close-icon").addEventListener("click", function() {
-      inputArea.value = ''
-      inputArea.dispatchEvent(new Event('input'))
-    }, false)
-  </script>
-
-
-
-
-        
-  <div class="tools-bar-item theme-icon" id="switch-color-scheme">
-    <a href="javascript: void(0)">
-      <i id="theme-icon" class="iconfont icon-moon"></i>
-    </a>
-  </div>
-
-  
-<script src="/js/colorscheme.js"></script>
-
-
-
-
-
-        
-  
-    <div class="share-icon tools-bar-item">
-      <a href="javascript: void(0)" id="share-icon">
-        <i class="iconfont iconshare"></i>
-      </a>
-      <div class="share-content hidden">
-        
-          <a class="share-item" href="https://twitter.com/intent/tweet?text=' + Electron%E4%B8%ADpreload%E4%B8%AD%E7%9A%84%E5%AE%89%E5%85%A8%E9%97%AE%E9%A2%98 + '&url=' + https%3A%2F%2Fx2nn.github.io%2F2025%2F09%2F07%2FElectron%25E4%25B8%25ADpreload%25E4%25BD%25BF%25E7%2594%25A8%25E7%259B%25B8%25E5%2585%25B3%25E7%259A%2584%25E5%25AE%2589%25E5%2585%25A8%25E9%2597%25AE%25E9%25A2%2598%2F + '" target="_blank" title="Twitter">
-            <i class="iconfont icon-twitter"></i>
-          </a>
-        
-        
-          <a class="share-item" href="https://www.facebook.com/sharer.php?u=https://x2nn.github.io/2025/09/07/Electron%E4%B8%ADpreload%E4%BD%BF%E7%94%A8%E7%9B%B8%E5%85%B3%E7%9A%84%E5%AE%89%E5%85%A8%E9%97%AE%E9%A2%98/" target="_blank" title="Facebook">
-            <i class="iconfont icon-facebooksquare"></i>
-          </a>
-        
-      </div>
-    </div>
-  
-  
-<script src="/js/shares.js"></script>
-
-
 
       </div>
     </div>

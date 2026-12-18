@@ -15,14 +15,12 @@ const switchMode = () => {
         themeIcon.classList = 'iconfont icon-moon'
         colorMode = 'light'
     }
+    switchHandle.setAttribute('aria-pressed', String(colorMode === 'dark'))
     localStorage.setItem('color-mode', colorMode)
 }
 
 switchHandle.addEventListener('click', switchMode, false)
 
-const currColorMode = localStorage.getItem('color-mode')
-if (currColorMode === 'light') {
-    themeIcon.classList = 'iconfont icon-moon'
-} else {
-    themeIcon.classList = 'iconfont icon-sun'
-}
+const darkMode = html.getAttribute('color-mode') === 'dark'
+switchHandle.setAttribute('aria-pressed', String(darkMode))
+themeIcon.className = darkMode ? 'iconfont icon-sun' : 'iconfont icon-moon'

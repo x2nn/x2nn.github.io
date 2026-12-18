@@ -27,7 +27,7 @@ function changePos() {
 // 是否激活目录
 function isActiveCat() {
   // 可宽限高度值
-  let offsetHeight = 20;
+  let offsetHeight = isMobileCatalog() ? 64 : 20;
 
   // 当前页面滚动位置距页面顶部的高度值
   let scrollTop = document.documentElement.scrollTop || document.body.scrollTop;
@@ -89,13 +89,8 @@ document.addEventListener("scroll", isActiveCat, false);
 window.addEventListener("resize", handleResize, false);
 
 if (catalogButton) {
+  document.querySelector('.tools-bar').prepend(catalogButton);
   catalogButton.addEventListener("click", openOrHiddenCatalog, false);
-  catalogButton.addEventListener("keydown", function(event) {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      openOrHiddenCatalog();
-    }
-  }, false);
 }
 
 if (catalogBackdrop) {
@@ -111,7 +106,8 @@ tocElement.addEventListener("click", function(event) {
 }, false);
 
 document.addEventListener("keydown", function(event) {
-  if (event.key === "Escape") {
+  if (event.key === "Escape" && isMobileCatalog() && !catalog.classList.contains("hidden")) {
+    catalogButton.focus({ preventScroll: true });
     setCatalogVisible(false);
   }
 }, false);

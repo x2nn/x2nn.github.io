@@ -1,11 +1,7 @@
 // back to top js
 function isHidden() {
   let scrollTop = document.documentElement.scrollTop || document.body.scrollTop
-  if (scrollTop > 0) {
-    document.querySelector(".back-to-top").className = "back-to-top";
-  } else {
-    document.querySelector(".back-to-top").className = "back-to-top hidden";
-  }
+  document.querySelector(".back-to-top").classList.toggle("hidden", scrollTop <= 0);
 }
 
 const backToTop = () => {

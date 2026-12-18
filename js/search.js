@@ -1,41 +1,82 @@
-// A local search script with the help of hexo-generator-search.
-var searchFunc = function(path, searchId, contentId) {
+(function() {
   'use strict';
 
-  var input = document.getElementById(searchId);
-  var resultContent = document.getElementById(contentId);
-  var datas = [];
-  var activeIndex = -1;
-  var currentResults = [];
+  const trigger = document.getElementById('search-icon');
+  const dialog = document.getElementById('search-dialog');
+  const input = document.getElementById('search-input');
+  const resultContent = document.getElementById('search-result');
+  let entries = null;
+  let loading = false;
+  let activeIndex = -1;
 
-  if (!input || !resultContent) return;
+  trigger.addEventListener('click', function() {
+    dialog.showModal();
+    document.body.classList.add('hidden');
+    loadIndex();
+  });
+  dialog.addEventListener('close', function() {
+    document.body.classList.remove('hidden');
+    trigger.focus({ preventScroll: true });
+  });
+  dialog.addEventListener('click', function(event) {
+    if (event.target === dialog) dialog.close();
+  });
+  document.getElementById('search-close-icon').addEventListener('click', function() {
+    input.value = '';
+    render('');
+    dialog.close();
+  });
 
-  setState('loading', '正在载入索引文件...');
-
-  $.ajax({
-    url: path,
-    dataType: 'xml',
-    success: function(xmlResponse) {
-      datas = $('entry', xmlResponse).map(function() {
-        return {
-          title: $('title', this).text() || 'Untitled',
-          content: $('content', this).text() || '',
-          url: $('url', this).text() || ''
-        };
-      }).get();
-      setState('idle', '输入关键词开始搜索');
-      render(input.value);
-    },
-    error: function() {
-      setState('empty', '索引文件载入失败，请稍后重试');
+  dialog.addEventListener('keydown', function(event) {
+    if (event.key !== 'Tab') return;
+    const controls = dialog.querySelectorAll('input, button, a[href]');
+    const last = controls[controls.length - 1];
+    if (event.shiftKey && event.target === input) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && event.target === last) {
+      event.preventDefault();
+      input.focus();
     }
   });
+
+  async function loadIndex() {
+    if (loading || entries) return;
+    loading = true;
+    setState('loading', '正在加载搜索索引…');
+    try {
+      const response = await fetch('/search.xml');
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const xml = new DOMParser().parseFromString(await response.text(), 'application/xml');
+      if (xml.querySelector('parsererror')) throw new Error('Invalid search index');
+      entries = Array.from(xml.querySelectorAll('entry'), entry => ({
+        title: entry.querySelector('title')?.textContent || 'Untitled',
+        content: stripHtml(entry.querySelector('content')?.textContent || ''),
+        url: entry.querySelector('url')?.textContent || ''
+      }));
+    } catch {
+      setState('error', '搜索索引加载失败。');
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = '重新加载';
+      retry.addEventListener('click', function() {
+        input.focus();
+        loadIndex();
+      });
+      resultContent.firstElementChild.appendChild(retry);
+      return;
+    } finally {
+      loading = false;
+    }
+    render(input.value);
+  }
 
   input.addEventListener('input', function() {
     render(this.value);
   });
 
   input.addEventListener('keydown', function(event) {
+    if (event.isComposing) return;
     var items = Array.from(resultContent.querySelectorAll('.search-result-item'));
     if (!items.length) {
       if (event.key === 'Enter') event.preventDefault();
@@ -64,9 +105,9 @@ var searchFunc = function(path, searchId, contentId) {
   });
 
   function render(rawQuery) {
+    if (!entries) return;
     var query = rawQuery.trim().toLowerCase();
     activeIndex = -1;
-    currentResults = [];
 
     if (!query) {
       setState('idle', '输入关键词开始搜索');
@@ -79,9 +120,9 @@ var searchFunc = function(path, searchId, contentId) {
       return;
     }
 
-    currentResults = datas.filter(function(data) {
+    const currentResults = entries.filter(function(data) {
       var title = data.title.trim().toLowerCase();
-      var content = stripHtml(data.content).toLowerCase();
+      var content = data.content.toLowerCase();
       return keywords.every(function(keyword) {
         return title.indexOf(keyword) >= 0 || content.indexOf(keyword) >= 0;
       });
@@ -105,7 +146,7 @@ var searchFunc = function(path, searchId, contentId) {
       link.innerHTML = highlight(data.title.trim() || 'Untitled', keywords);
       item.appendChild(link);
 
-      var excerpt = makeExcerpt(stripHtml(data.content), keywords);
+      var excerpt = makeExcerpt(data.content, keywords);
       if (excerpt) {
         var abstract = document.createElement('p');
         abstract.className = 'search-result-abstract';
@@ -125,6 +166,7 @@ var searchFunc = function(path, searchId, contentId) {
     resultContent.innerHTML = '';
     var state = document.createElement('div');
     state.className = 'local-search-empty local-search-' + type;
+    state.setAttribute('role', 'status');
     state.textContent = text;
     resultContent.appendChild(state);
   }
@@ -186,14 +228,4 @@ var searchFunc = function(path, searchId, contentId) {
     return prefix + content.slice(start, end) + suffix;
   }
 
-  $(document).on('click', '#search-close-icon', function() {
-    $('#search-input').val('');
-    $('#search-result').html('');
-    setState('idle', '输入关键词开始搜索');
-  });
-};
-
-var getSearchFile = function() {
-  var path = '/search.xml';
-  searchFunc(path, 'search-input', 'search-result');
-};
+})();
